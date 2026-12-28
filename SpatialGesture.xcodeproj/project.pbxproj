@@ -14,6 +14,13 @@
 			);
 			target = 5A0500000000000000000001 /* SpatialGesture */;
 		};
+		5A0300000000000000000002 /* Exceptions for "MenuBar" folder in "SpatialGestureTests" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				MenuBarContent.swift,
+			);
+			target = 5A0500000000000000000002 /* SpatialGestureTests */;
+		};
 		5A0100000000000000000001 /* App */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			exceptions = (
@@ -44,6 +51,9 @@
 		};
 		5A0100000000000000000006 /* MenuBar */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				5A0300000000000000000002 /* Exceptions for "MenuBar" folder in "SpatialGestureTests" target */,
+			);
 			path = MenuBar;
 			sourceTree = "<group>";
 		};
@@ -173,6 +183,9 @@
 				5A0100000000000000000002 /* Capture */,
 				5A0100000000000000000003 /* Landmarks */,
 				5A0100000000000000000004 /* Engine */,
+				5A0100000000000000000005 /* SystemEvents */,
+				5A0100000000000000000006 /* MenuBar */,
+				5A0100000000000000000007 /* HUD */,
 				5A0100000000000000000014 /* SpatialGestureTests */,
 			);
 			name = SpatialGestureTests;
