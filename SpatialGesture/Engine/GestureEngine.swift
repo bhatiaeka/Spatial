@@ -46,15 +46,11 @@ actor GestureEngine {
             enter(.pausedByUser)
         case .interruptionBegan:
             isCameraInterrupted = true
-            enter(state == .pausedByUser ? .pausedByUser : .interrupted)
+            guard state != .pausedByUser else { return }
+            enter(.interrupted)
         case .interruptionEnded(let time):
             isCameraInterrupted = false
-            guard state != .pausedByUser else {
-                // Announced again because macOS restarts an interrupted capture session by itself,
-                // and the consumer has to stop it.
-                enter(.pausedByUser)
-                return
-            }
+            guard state != .pausedByUser else { return }
             resume(at: time)
         case .keystroke(let time):
             typingSuppressionEnd = time.addingTimeInterval(config.typingSuppressionSeconds)
@@ -96,8 +92,10 @@ actor GestureEngine {
 
     private func isTypingSuppressed(at time: Date) -> Bool {
         let remainingSeconds = typingSuppressionEnd.timeIntervalSince(time)
-        // More time left than a keystroke can add means the system clock was set back.
-        return remainingSeconds > 0 && remainingSeconds <= config.typingSuppressionSeconds
+        // A frame captured just before the keystroke can be evaluated after it, leaving slightly more
+        // than the full time. Much more than that means the system clock was set back.
+        let longestPlausibleSeconds = config.typingSuppressionSeconds + config.maxReadingGapSeconds
+        return remainingSeconds > 0 && remainingSeconds <= longestPlausibleSeconds
     }
 
     /// Whether the camera stalled or the system clock was set back since the last reading. Either way

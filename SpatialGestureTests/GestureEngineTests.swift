@@ -88,6 +88,14 @@ struct GestureEngineTests {
         #expect(await engine.state == .suppressedByTyping(until: time(2.3)))
     }
 
+    @Test func aFrameCapturedJustBeforeAKeystrokeDoesNotCancelSuppression() async {
+        await arm()
+        await engine.handle(.keystroke(at: time(0.41)))
+        await showHand(from: 0.40, to: 0.9)
+
+        #expect(await engine.state == .suppressedByTyping(until: time(1.91)))
+    }
+
     @Test func expiredTypingSuppressionIsNotResumed() async {
         await engine.handle(.keystroke(at: time(0)))
         await engine.handle(.trackingEnabled(at: time(5)))
@@ -133,7 +141,7 @@ struct GestureEngineTests {
         #expect(await engine.state == .pausedByUser)
     }
 
-    @Test(.timeLimit(.minutes(1))) func announcesEveryStateIncludingARepeatedPause() async {
+    @Test(.timeLimit(.minutes(1))) func announcesEveryStateChange() async {
         var announcements = engine.states.makeAsyncIterator()
 
         await engine.handle(.trackingEnabled(at: time(0)))
@@ -143,8 +151,6 @@ struct GestureEngineTests {
         await engine.handle(.interruptionBegan)
         #expect(await announcements.next() == .interrupted)
         await engine.handle(.trackingDisabled)
-        #expect(await announcements.next() == .pausedByUser)
-        await engine.handle(.interruptionEnded(at: time(3)))
         #expect(await announcements.next() == .pausedByUser)
     }
 

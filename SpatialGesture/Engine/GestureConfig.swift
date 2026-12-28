@@ -13,7 +13,8 @@ struct GestureConfig: Sendable {
     /// How long `.armed` survives without a ready hand, so a flickering detection does not drop it.
     var handLossToleranceSeconds: TimeInterval = 0.1
 
-    /// A longer silence from the camera restarts the dwell. At 15 FPS, one dropped frame leaves 0.13 s.
+    /// A longer silence from the camera breaks continuity: the dwell and the smoothing start over.
+    /// At 15 FPS, one dropped frame leaves 0.13 s.
     var maxReadingGapSeconds: TimeInterval = 0.2
 
     var minJointConfidence: Float = 0.3

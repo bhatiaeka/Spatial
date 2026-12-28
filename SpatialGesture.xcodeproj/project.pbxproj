@@ -170,6 +170,7 @@
 			dependencies = (
 			);
 			fileSystemSynchronizedGroups = (
+				5A0100000000000000000002 /* Capture */,
 				5A0100000000000000000003 /* Landmarks */,
 				5A0100000000000000000004 /* Engine */,
 				5A0100000000000000000014 /* SpatialGestureTests */,
