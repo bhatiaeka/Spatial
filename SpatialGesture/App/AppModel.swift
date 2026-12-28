@@ -7,6 +7,7 @@ import Observation
 final class AppModel {
     private static let trackingEnabledKey = "isTrackingEnabled"
     private static let hudVisibleKey = "isHUDVisible"
+    private static let codingAppScrollingEnabledKey = "isCodingAppScrollingEnabled"
     private static let periodicCheckInterval = Duration.seconds(2)
 
     private(set) var engineState: EngineState = .pausedByUser
@@ -16,7 +17,7 @@ final class AppModel {
     var isTrackingEnabled: Bool {
         didSet {
             settings.set(isTrackingEnabled, forKey: Self.trackingEnabledKey)
-            trackingChangesContinuation.yield(isTrackingEnabled)
+            sendTrackingChange()
         }
     }
 
@@ -27,10 +28,23 @@ final class AppModel {
         }
     }
 
+    var isCodingAppScrollingEnabled: Bool {
+        didSet {
+            settings.set(isCodingAppScrollingEnabled, forKey: Self.codingAppScrollingEnabledKey)
+            sendScrollContext()
+        }
+    }
+
     var statusLine: String {
         if let captureError = capture.error { return captureError.message }
-        guard let frontmostApp else { return engineState.title }
-        return "\(engineState.title) • \(frontmostApp.name)"
+        let title = engineState.title(isScrollPaused: isScrollPaused)
+        guard let frontmostApp else { return title }
+        return "\(title) • \(frontmostApp.name)"
+    }
+
+    private var isScrollPaused: Bool {
+        guard let frontmostApp else { return false }
+        return frontmostApp.isCodingApp && !isCodingAppScrollingEnabled
     }
 
     var menuBarSymbolName: String {
@@ -46,9 +60,10 @@ final class AppModel {
     private let permissions: any PermissionChecking
     private let hud: any HUDPresenting
     private let settings: UserDefaults
-    /// A stream rather than one task per change, so quick toggles reach the engine in order.
-    private let trackingChanges: AsyncStream<Bool>
-    private let trackingChangesContinuation: AsyncStream<Bool>.Continuation
+    /// Changes from the menu and the frontmost app. A stream rather than one task per change, so quick
+    /// changes reach the engine in order.
+    private let engineEvents: AsyncStream<EngineEvent>
+    private let engineEventsContinuation: AsyncStream<EngineEvent>.Continuation
     private let hudReadings: AsyncStream<HandReading>
     private let hudReadingsContinuation: AsyncStream<HandReading>.Continuation
 
@@ -72,10 +87,15 @@ final class AppModel {
         self.permissions = permissions
         self.hud = hud
         self.settings = settings
-        settings.register(defaults: [Self.trackingEnabledKey: true, Self.hudVisibleKey: true])
+        settings.register(defaults: [
+            Self.trackingEnabledKey: true,
+            Self.hudVisibleKey: true,
+            Self.codingAppScrollingEnabledKey: false
+        ])
         isTrackingEnabled = settings.bool(forKey: Self.trackingEnabledKey)
         isHUDVisible = settings.bool(forKey: Self.hudVisibleKey)
-        (trackingChanges, trackingChangesContinuation) = AsyncStream.makeStream()
+        isCodingAppScrollingEnabled = settings.bool(forKey: Self.codingAppScrollingEnabledKey)
+        (engineEvents, engineEventsContinuation) = AsyncStream.makeStream()
         (hudReadings, hudReadingsContinuation) = AsyncStream.makeStream(bufferingPolicy: .bufferingNewest(1))
     }
 
@@ -97,13 +117,11 @@ final class AppModel {
                 await engine.handle(isInterrupted ? .interruptionBegan : .interruptionEnded(at: .now))
             }
         }
-        Task { [engine, trackingChanges] in
-            for await isEnabled in trackingChanges {
-                await engine.handle(isEnabled ? .trackingEnabled(at: .now) : .trackingDisabled)
-            }
+        Task { [engine, engineEvents] in
+            for await event in engineEvents { await engine.handle(event) }
         }
         capture.start()
-        trackingChangesContinuation.yield(isTrackingEnabled)
+        sendTrackingChange()
         hud.setVisible(isHUDVisible)
     }
 
@@ -124,6 +142,14 @@ final class AppModel {
         }
     }
 
+    private func sendTrackingChange() {
+        engineEventsContinuation.yield(isTrackingEnabled ? .trackingEnabled(at: .now) : .trackingDisabled)
+    }
+
+    private func sendScrollContext() {
+        engineEventsContinuation.yield(.scrollContextChanged(isScrollPaused: isScrollPaused))
+    }
+
     private func followEngineStates() async {
         for await state in engine.states {
             engineState = state
@@ -135,6 +161,7 @@ final class AppModel {
     private func followFrontmostApp() async {
         for await app in frontmostAppMonitor.frontmostApps {
             frontmostApp = app
+            sendScrollContext()
             hud.follow(app)
         }
     }

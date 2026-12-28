@@ -2,6 +2,7 @@ import AppKit
 
 struct FrontmostApp: Equatable, Sendable {
     let name: String
+    let bundleIdentifier: String?
     let processIdentifier: pid_t
 }
 
@@ -36,6 +37,10 @@ final class FrontmostAppMonitor: FrontmostAppMonitoring {
 private extension FrontmostApp {
     init?(_ application: NSRunningApplication?) {
         guard let application, let name = application.localizedName else { return nil }
-        self.init(name: name, processIdentifier: application.processIdentifier)
+        self.init(
+            name: name,
+            bundleIdentifier: application.bundleIdentifier,
+            processIdentifier: application.processIdentifier
+        )
     }
 }

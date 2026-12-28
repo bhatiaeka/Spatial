@@ -21,10 +21,20 @@
 			);
 			target = 5A0500000000000000000002 /* SpatialGestureTests */;
 		};
+		5A0300000000000000000003 /* Exceptions for "App" folder in "SpatialGestureTests" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+				SpatialGesture.entitlements,
+				SpatialGestureApp.swift,
+			);
+			target = 5A0500000000000000000002 /* SpatialGestureTests */;
+		};
 		5A0100000000000000000001 /* App */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			exceptions = (
-				5A0300000000000000000001,
+				5A0300000000000000000001 /* Exceptions for "App" folder in "SpatialGesture" target */,
+				5A0300000000000000000003 /* Exceptions for "App" folder in "SpatialGestureTests" target */,
 			);
 			path = App;
 			sourceTree = "<group>";
@@ -180,6 +190,7 @@
 			dependencies = (
 			);
 			fileSystemSynchronizedGroups = (
+				5A0100000000000000000001 /* App */,
 				5A0100000000000000000002 /* Capture */,
 				5A0100000000000000000003 /* Landmarks */,
 				5A0100000000000000000004 /* Engine */,

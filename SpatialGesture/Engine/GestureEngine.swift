@@ -9,6 +9,8 @@ enum EngineEvent: Sendable {
     /// Sent once when every cause has cleared.
     case interruptionEnded(at: Date)
     case keystroke(at: Date)
+    /// Sent whenever another app comes to the front or the user changes where scrolling is allowed.
+    case scrollContextChanged(isScrollPaused: Bool)
     case handReading(HandReading)
 }
 
@@ -34,6 +36,7 @@ actor GestureEngine {
     /// Kept apart from `state` so pausing or an interruption cannot cut a typing suppression short.
     private var typingSuppressionEnd = Date.distantPast
     private var lastReadingTime: Date?
+    private var isScrollPaused = false
 
     init(config: GestureConfig, pageScroller: any PageScrolling) {
         self.config = config
@@ -63,8 +66,20 @@ actor GestureEngine {
             typingSuppressionEnd = time.addingTimeInterval(config.typingSuppressionSeconds)
             guard state.isCameraNeeded else { return }
             enter(.suppressedByTyping(until: typingSuppressionEnd))
+        case .scrollContextChanged(let isScrollPaused):
+            self.isScrollPaused = isScrollPaused
+            endScroll()
         case .handReading(let reading):
             evaluate(reading)
+        }
+    }
+
+    /// The hand stays armed, but the pose must be held again to scroll.
+    private func endScroll() {
+        pageScroller.stop()
+        scrollRecognizer.reset()
+        if case .activeContinuous = state {
+            publish(.armed)
         }
     }
 
@@ -155,6 +170,7 @@ actor GestureEngine {
 
     private func updateScrolling(with readyHand: HandFrame?, at time: Date) {
         let isArmed = if case .ready = handPresence { true } else { false }
+        guard !isScrollPaused else { return }
         let movement = scrollRecognizer.update(with: readyHand, at: time, isArmed: isArmed)
         guard isArmed else { return }
         let newState: EngineState = scrollRecognizer.isScrolling ? .activeContinuous(.verticalScroll) : .armed

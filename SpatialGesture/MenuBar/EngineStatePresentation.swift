@@ -10,6 +10,14 @@ extension EngineState {
         }
     }
 
+    /// The pause only replaces the two states that look as if a scroll could start.
+    func title(isScrollPaused: Bool) -> String {
+        switch self {
+        case .idle, .armed: isScrollPaused ? "Scroll Paused" : title
+        case .pausedByUser, .interrupted, .suppressedByTyping, .activeContinuous: title
+        }
+    }
+
     var menuBarSymbolName: String {
         switch self {
         case .pausedByUser: "hand.raised.slash"

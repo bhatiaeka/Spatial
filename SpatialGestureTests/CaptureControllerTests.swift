@@ -107,15 +107,6 @@ struct CaptureControllerTests {
         controller.start()
         return controller
     }
-
-    /// Waits up to two seconds for work the controller does in the background.
-    private func eventually(_ condition: () async -> Bool) async -> Bool {
-        for _ in 0..<400 {
-            if await condition() { return true }
-            try? await Task.sleep(for: .milliseconds(5))
-        }
-        return false
-    }
 }
 
 @MainActor
@@ -131,44 +122,5 @@ private final class FakePermissionPrompt {
     func answer(_ isAllowed: Bool) {
         pendingAnswer?.resume(returning: isAllowed)
         pendingAnswer = nil
-    }
-}
-
-private actor FakeHandFrameSource: HandFrameSource {
-    nonisolated let readings = AsyncStream<HandReading> { _ in }
-    nonisolated let errors: AsyncStream<CaptureError?>
-    nonisolated let errorsContinuation: AsyncStream<CaptureError?>.Continuation
-
-    private(set) var isRunning = false
-    private(set) var startCount = 0
-    private(set) var stopCount = 0
-    private(set) var framesPerSecond = 0.0
-    private var startError: CaptureError?
-
-    init() {
-        (errors, errorsContinuation) = AsyncStream.makeStream()
-    }
-
-    func setStartError(_ error: CaptureError?) {
-        startError = error
-    }
-
-    func start() throws(CaptureError) {
-        if let startError { throw startError }
-        startCount += 1
-        isRunning = true
-    }
-
-    func stop() {
-        stopCount += 1
-        isRunning = false
-    }
-
-    func stopUnexpectedly() {
-        isRunning = false
-    }
-
-    func setInferenceRate(framesPerSecond: Double) {
-        self.framesPerSecond = framesPerSecond
     }
 }

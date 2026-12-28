@@ -8,6 +8,7 @@ struct MenuBarContent: View {
         Divider()
         Toggle("Enable Tracking", isOn: $model.isTrackingEnabled)
         Toggle("Show Wireframe HUD", isOn: $model.isHUDVisible)
+        Toggle("Enable Scrolling in Coding Apps", isOn: $model.isCodingAppScrollingEnabled)
         Divider()
         ForEach(Permission.allCases, id: \.self) { permission in
             Button("\(permission.title): \(model.grantedPermissions.contains(permission) ? "Allowed" : "Not Allowed")…") {
