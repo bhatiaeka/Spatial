@@ -26,8 +26,7 @@ final class CameraFrameProcessor: NSObject, AVCaptureVideoDataOutputSampleBuffer
         detector = HandPoseDetector(minJointConfidence: config.minJointConfidence)
         frameBuilder = HandFrameBuilder(
             filterParameters: config.smoothing,
-            maximumGapSeconds: config.maxReadingGapSeconds,
-            maxWristSpeed: config.maxWristSpeed
+            maximumGapSeconds: config.maxReadingGapSeconds
         )
         self.readings = readings
         self.errors = errors
@@ -38,7 +37,7 @@ final class CameraFrameProcessor: NSObject, AVCaptureVideoDataOutputSampleBuffer
         didOutput sampleBuffer: CMSampleBuffer,
         from connection: AVCaptureConnection
     ) {
-        let capturedAt = Date.now
+        let capturedAt = Self.captureTime(of: sampleBuffer)
         guard isInferenceDue(at: capturedAt), let imageBuffer = sampleBuffer.imageBuffer else { return }
         lastInferenceTime = capturedAt
 
@@ -58,6 +57,13 @@ final class CameraFrameProcessor: NSObject, AVCaptureVideoDataOutputSampleBuffer
             isDetectionFailing = true
             errors.yield(.handDetectionFailed(reason: error.localizedDescription))
         }
+    }
+
+    /// When the camera took the frame. Frames are delivered about 80 ms later and up to 10 ms early or
+    /// late, which would distort every speed measured from them.
+    static func captureTime(of sampleBuffer: CMSampleBuffer) -> Date {
+        let ageSeconds = (CMClockGetHostTimeClock().time - sampleBuffer.presentationTimeStamp).seconds
+        return Date.now.addingTimeInterval(-ageSeconds)
     }
 
     private func isInferenceDue(at time: Date) -> Bool {

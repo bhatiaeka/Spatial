@@ -5,7 +5,7 @@ import Testing
 struct ScrollEngineTests {
     private static let scrolling = EngineState.activeContinuous(.verticalScroll)
 
-    private let engine = GestureEngine(config: GestureConfig(), scrollInjector: ScrollRecorder())
+    private let engine = GestureEngine(config: GestureConfig(), pageScroller: ScrollRecorder())
 
     @Test func startsAfterThePoseIsHeldFor150Milliseconds() async {
         await arm()
@@ -16,18 +16,18 @@ struct ScrollEngineTests {
         #expect(await engine.state == Self.scrolling)
     }
 
-    @Test func aPoseHeldWhileRaisingTheHandStillWaitsUntilArmed() async {
+    @Test func aPoseHeldWhileRaisingTheHandStartsAsSoonAsItIsArmed() async {
         await engine.handle(.trackingEnabled(at: time(0)))
-        await show(twoFingerPose, from: 0, to: 0.34)
-        #expect(await engine.state == .armed)
+        await show(twoFingerPose, from: 0, to: 0.19)
+        #expect(await engine.state == .idle)
 
-        await show(twoFingerPose, from: 0.35, to: 0.37)
+        await show(twoFingerPose, from: 0.20, to: 0.21)
         #expect(await engine.state == Self.scrolling)
     }
 
     @Test(arguments: [
         openHand,
-        [.index: 0.8, .middle: 0.8, .ring: 0.8, .little: 0.8],
+        fist,
         [.index: 1.3, .middle: 0.8, .ring: 0.8, .little: 0.8],
         [.index: 1.3, .middle: 1.3, .ring: 1.3, .little: 0.8],
         [.index: 1.3, .middle: 1.3, .ring: 0.8, .little: 1.3],
@@ -73,44 +73,90 @@ struct ScrollEngineTests {
         #expect(await engine.state == Self.scrolling)
     }
 
-    @Test func aBriefBreakInThePoseKeepsScrolling() async {
+    @Test(arguments: [twoFingerPose, [.index: 1.1, .middle: 1.3, .ring: 0.8, .little: 0.8]] as [FingerRatios])
+    func briefGlimpsesOfAnotherPoseKeepScrolling(poseBetween: FingerRatios) async {
         await startScrolling()
-        await show(openHand, from: 0.61, to: 0.70)
-        #expect(await engine.state == Self.scrolling)
+        await show(openHand, from: 0.61, to: 1.30)
+        await show(poseBetween, from: 1.31, to: 1.31)
+        await show(openHand, from: 1.32, to: 2.01)
 
-        await show(twoFingerPose, from: 0.71, to: 0.71)
-        await show(openHand, from: 0.72, to: 0.81)
         #expect(await engine.state == Self.scrolling)
     }
 
-    @Test func breakingThePoseFor100MillisecondsReturnsToArmed() async {
+    @Test(arguments: [openHand, fist] as [FingerRatios])
+    func openingOrClosingTheHandEndsTheScroll(fingerRatios: FingerRatios) async {
         await startScrolling()
-        await show(openHand, from: 0.61, to: 0.72)
+        await show(fingerRatios, from: 0.61, to: 1.32)
 
         #expect(await engine.state == .armed)
     }
 
-    @Test func unclearFingersDoNotEndAScroll() async {
+    @Test func theRingFingerAloneDoesNotEndTheScroll() async {
         await startScrolling()
-        await show([.index: 1.1, .middle: 1.1, .ring: 1.1], from: 0.61, to: 1.5)
+        await show([.index: 1.3, .middle: 1.3, .ring: 1.3, .little: 0.8], from: 0.61, to: 1.5)
 
         #expect(await engine.state == Self.scrolling)
     }
 
-    @Test func unclearFingersDoNotRescueABrokenPose() async {
+    @Test func aHiddenPalmBetweenGlimpsesOfAnotherPoseKeepsScrolling() async {
         await startScrolling()
-        await show(openHand, from: 0.61, to: 0.62)
-        await show([:], from: 0.63, to: 0.72)
+        await show(openHand, from: 0.61, to: 1.28)
+        await show(openHand, from: 1.29, to: 1.29, isTippedForward: true)
+        await show(openHand, from: 1.30, to: 1.97)
+
+        #expect(await engine.state == Self.scrolling)
+    }
+
+    @Test func fingersTippedForwardKeepScrollingForTwoAndAHalfSeconds() async {
+        await startScrolling()
+        await show(twoFingerPose, from: 0.61, to: 3.09, isTippedForward: true)
+        #expect(await engine.state == Self.scrolling)
+
+        await show(twoFingerPose, from: 3.10, to: 3.12, isTippedForward: true)
+        #expect(await engine.state != Self.scrolling)
+    }
+
+    @Test(arguments: [0.2, 0.12])
+    func seeingThePoseAgainRenewsTheTime(handScale: Double) async {
+        await startScrolling()
+        for start in [0.61, 3.01] {
+            await show(twoFingerPose, from: start, to: start + 2.38, isTippedForward: true)
+            await show(twoFingerPose, from: start + 2.39, to: start + 2.39, handScale: handScale)
+        }
+
+        #expect(await engine.state == Self.scrolling)
+    }
+
+    /// The palm looks smaller, and the ratios measured then say nothing about the fingers.
+    @Test func aForeshortenedHandIsNotMistakenForAFist() async {
+        await startScrolling()
+        await show(fist, from: 0.61, to: 2, handScale: 0.16)
+
+        #expect(await engine.state == Self.scrolling)
+    }
+
+    @Test(arguments: [(0.76, Self.scrolling), (0.70, .armed)])
+    func aMiddleFingertipCutOffByTheFrameTopStillStartsAScroll(palmHeight: Double, expected: EngineState) async {
+        await arm()
+        await show([.index: 1.3, .ring: 0.8, .little: 0.8], from: 0.30, to: 0.5, palmHeight: palmHeight)
+
+        #expect(await engine.state == expected)
+    }
+
+    @Test func fingersThatStayUnclearEndTheScroll() async {
+        await startScrolling()
+        await show([.index: 1.1, .middle: 1.1, .ring: 1.1], from: 0.61, to: 3.12)
 
         #expect(await engine.state == .armed)
     }
 
     @Test func losingTheHandKeepsScrollingBrieflyThenGoesIdle() async {
         await startScrolling()
-        await loseHand(at: 0.65)
+        await loseHand(at: 0.78)
+        await loseHand(at: 0.94)
         #expect(await engine.state == Self.scrolling)
 
-        await loseHand(at: 0.72)
+        await loseHand(at: 0.97)
         #expect(await engine.state == .idle)
     }
 
@@ -122,42 +168,9 @@ struct ScrollEngineTests {
         #expect(await engine.state == Self.scrolling)
     }
 
-    @Test func aHandThatReturnsWithAnUnclearPoseEndsTheScroll() async {
-        await startScrolling()
-        await loseHand(at: 0.62)
-        await show([.index: 1.3, .middle: 1.3, .little: 0.8], from: 0.65, to: 0.73)
-
-        #expect(await engine.state == .armed)
-    }
-
-    @Test func aHandThatReturnsAfterAStallEndsTheScroll() async {
-        await startScrolling()
-        await loseHand(at: 0.62)
-        await show(twoFingerPose, from: 0.80, to: 0.80)
-
-        #expect(await engine.state == .armed)
-    }
-
-    @Test func losingTheHandDoesNotExtendABrokenPose() async {
-        await startScrolling()
-        await show(openHand, from: 0.61, to: 0.68)
-        await loseHand(at: 0.72)
-        await show(twoFingerPose, from: 0.75, to: 0.75)
-
-        #expect(await engine.state == .armed)
-    }
-
-    @Test func aStalledCameraDoesNotExtendABrokenPose() async {
-        await startScrolling()
-        await show(openHand, from: 0.61, to: 0.61)
-        await show(twoFingerPose, from: 0.75, to: 0.75)
-
-        #expect(await engine.state == .armed)
-    }
-
     @Test func leavingTheActiveZoneEndsTheScroll() async {
         await startScrolling()
-        for secondsFromStart in [0.61, 0.66, 0.72] {
+        for secondsFromStart in [0.61, 0.79, 0.97] {
             let frame = makeHandFrame(
                 at: secondsFromStart,
                 palmFraction: SIMD2(0.5, 0.2),
@@ -177,8 +190,14 @@ struct ScrollEngineTests {
         await show(twoFingerPose, from: 0.62, to: 2.2)
         #expect(await engine.state == .idle)
         await show(twoFingerPose, from: 2.21, to: 2.4)
-        #expect(await engine.state == .armed)
-        await show(twoFingerPose, from: 2.41, to: 2.5)
+        #expect(await engine.state == Self.scrolling)
+    }
+
+    @Test func settingTheClockBackWhileThePoseIsHeldDoesNotBlockTheScroll() async {
+        await engine.handle(.trackingEnabled(at: time(100)))
+        await show(twoFingerPose, from: 100, to: 100.1)
+        await show(twoFingerPose, from: 40, to: 40.3)
+
         #expect(await engine.state == Self.scrolling)
     }
 
@@ -196,7 +215,7 @@ struct ScrollEngineTests {
 
         await show(twoFingerPose, from: 0.30, to: 0.60)
         #expect(await announcements.next() == Self.scrolling)
-        await show(openHand, from: 0.61, to: 0.72)
+        await show(openHand, from: 0.61, to: 1.32)
         #expect(await announcements.next() == .armed)
     }
 
@@ -212,10 +231,23 @@ struct ScrollEngineTests {
         #expect(await engine.state == Self.scrolling)
     }
 
-    private func show(_ fingerRatios: FingerRatios, from start: TimeInterval, to end: TimeInterval) async {
+    private func show(
+        _ fingerRatios: FingerRatios,
+        from start: TimeInterval,
+        to end: TimeInterval,
+        handScale: Double = 0.2,
+        palmHeight: Double = 0.6,
+        isTippedForward: Bool = false
+    ) async {
         // Counting steps keeps rounding errors from dropping the last reading.
         for step in 0...Int(((end - start) * 100).rounded()) {
-            let frame = makeHandFrame(at: start + Double(step) * 0.01, fingerRatios: fingerRatios)
+            let frame = makeHandFrame(
+                at: start + Double(step) * 0.01,
+                palmFraction: SIMD2(0.5, palmHeight),
+                handScale: handScale,
+                fingerRatios: fingerRatios,
+                isTippedForward: isTippedForward
+            )
             await engine.handle(.handReading(.hand(frame)))
         }
     }

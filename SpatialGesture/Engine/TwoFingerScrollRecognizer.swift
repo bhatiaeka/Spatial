@@ -1,25 +1,26 @@
 import Foundation
 
-/// Decides when the two-finger pose starts and ends a scroll, and how far to scroll in between: index
-/// and middle extended, ring and little curled. The engine feeds it only while the hand is armed.
+/// Decides when two-finger scrolling starts and ends, and how far to scroll in between.
+///
+/// Scrolling starts with the index and middle fingers extended and the ring and little fingers curled.
+/// Tipping the fingers forward for a swipe hides that pose from the camera, so it only has to be seen
+/// again from time to time.
 struct TwoFingerScrollRecognizer: Sendable {
+    private struct Session {
+        /// The largest wrist-to-middle-knuckle distance seen with the pose. A hand tipped forward looks smaller.
+        /// When it grows, all heights in hand lengths shrink a little. That looks like the whole hand moving,
+        /// so it never scrolls.
+        var handScale: Double
+        var poseLastSeenAt: Date
+        var otherPoseSince: Date?
+        var swipes: FingerSwipeTracker
+    }
+
     private enum Phase {
         case waiting
         case entering(since: Date, lastHeldAt: Date)
-        /// `poseBrokenSince` is set from the first wrong pose or missing hand until the right pose returns.
-        case scrolling(VerticalScrollTracker, poseBrokenSince: Date?)
+        case scrolling(Session)
     }
-
-    private enum PoseMatch {
-        case held
-        /// No finger is clearly wrong, but at least one is unclear.
-        case unclear
-        case broken
-    }
-
-    private static let requiredExtensions: [(finger: Finger, extension: FingerExtension)] = [
-        (.index, .extended), (.middle, .extended), (.ring, .curled), (.little, .curled)
-    ]
 
     var isScrolling: Bool {
         if case .scrolling = phase { true } else { false }
@@ -36,59 +37,125 @@ struct TwoFingerScrollRecognizer: Sendable {
         phase = .waiting
     }
 
-    /// Returns the pixels to scroll, positive when the hand moved up. While the pose is broken the
-    /// tracker is left alone, so a returning pose catches up on the movement in between.
-    mutating func update(with hand: HandFrame?, at time: Date) -> Int32 {
-        updatePhase(with: hand, at: time)
-        guard let hand, case .scrolling(var tracker, poseBrokenSince: nil) = phase else { return 0 }
-        let pixels = tracker.pixels(following: hand)
-        phase = .scrolling(tracker, poseBrokenSince: nil)
-        return pixels
-    }
-
-    /// A missing hand counts as a broken pose, so a scroll survives only if the hand comes back with
-    /// the pose clearly held.
-    private mutating func updatePhase(with hand: HandFrame?, at time: Date) {
-        let match = hand.map { poseMatch(in: $0.normalizedLandmarks) } ?? .broken
-        switch (phase, match) {
-        case (.waiting, .held):
-            phase = .entering(since: time, lastHeldAt: time)
-        case (.entering(let start, let lastHeldAt), .held):
-            continueEntry(startedAt: start, lastHeldAt: lastHeldAt, at: time)
-        case (.entering, .unclear), (.entering, .broken):
-            phase = .waiting
-        case (.scrolling(_, let breakTime?), _) where time.timeIntervalSince(breakTime) >= config.scrollExitSeconds:
-            phase = .waiting
-        case (.scrolling(let tracker, _), .held):
-            phase = .scrolling(tracker, poseBrokenSince: nil)
-        case (.scrolling(let tracker, poseBrokenSince: nil), .broken):
-            phase = .scrolling(tracker, poseBrokenSince: time)
-        case (.waiting, .unclear), (.waiting, .broken), (.scrolling, .unclear), (.scrolling, .broken):
-            break
+    /// Returns how the page should move. The pose may be held before the hand is armed, but scrolling only
+    /// starts once it is.
+    mutating func update(with hand: HandFrame?, at time: Date, isArmed: Bool) -> PageMovement {
+        guard case .scrolling(var session) = phase else {
+            updateEntry(with: hand, at: time, isArmed: isArmed)
+            return PageMovement()
         }
+        updatePose(of: &session, with: hand, at: time)
+        guard !hasEnded(session, at: time) else {
+            phase = .waiting
+            return PageMovement()
+        }
+        let progress = hand.flatMap { fingerPosition(in: $0, handScale: session.handScale) }
+            .map { session.swipes.swipeProgress(movingTo: $0) }
+        phase = .scrolling(session)
+        return progress.map(pageMovement) ?? PageMovement()
     }
 
-    private mutating func continueEntry(startedAt start: Date, lastHeldAt: Date, at time: Date) {
+    private func pageMovement(for progress: SwipeProgress) -> PageMovement {
+        let fingerPixelsPerSecond = progress.speed * config.scrollPixelsPerHandLength
+        let glidePixelsPerSecond = fingerPixelsPerSecond * progress.speed / config.evenGlideSwipeSpeed
+        let seriesGain = 1 + Double(progress.earlierSwipesInSeries) * config.glideGainPerSwipeInSeries
+        return PageMovement(
+            pixels: progress.distance * config.scrollPixelsPerHandLength,
+            glidePixelsPerSecond: min(glidePixelsPerSecond, config.maxGlidePixelsPerSecond)
+                * min(seriesGain, config.maxGlideSeriesGain)
+        )
+    }
+
+    private mutating func updateEntry(with hand: HandFrame?, at time: Date, isArmed: Bool) {
+        guard let hand, let handSpace = hand.handSpace, isScrollPose(hand) else {
+            phase = .waiting
+            return
+        }
         // Dropped camera frames could otherwise fill most of the hold without the pose being watched.
-        guard time.timeIntervalSince(lastHeldAt) <= config.handLossToleranceSeconds else {
+        guard case .entering(let start, let lastHeldAt) = phase,
+              time.timeIntervalSince(lastHeldAt) <= config.handLossToleranceSeconds else {
             phase = .entering(since: time, lastHeldAt: time)
             return
         }
-        phase = time.timeIntervalSince(start) >= config.scrollEntrySeconds
-            ? .scrolling(VerticalScrollTracker(config: config), poseBrokenSince: nil)
-            : .entering(since: start, lastHeldAt: time)
+        guard isArmed, time.timeIntervalSince(start) >= config.scrollEntrySeconds else {
+            phase = .entering(since: start, lastHeldAt: time)
+            return
+        }
+        phase = .scrolling(Session(
+            handScale: handSpace.wristToMiddleMCPDistance,
+            poseLastSeenAt: time,
+            swipes: FingerSwipeTracker(config: config)
+        ))
     }
 
-    private func poseMatch(in landmarks: HandLandmarks) -> PoseMatch {
-        var match = PoseMatch.held
-        for required in Self.requiredExtensions {
-            let actual = landmarks.fingerExtension(of: required.finger, thresholds: config.fingerExtension)
-            if actual == .unclear {
-                match = .unclear
-            } else if actual != required.extension {
-                return .broken
-            }
+    /// The full pose is clear even in a hanging hand, but only an upright hand can show another pose.
+    private func updatePose(of session: inout Session, with hand: HandFrame?, at time: Date) {
+        guard let hand, let handSpace = hand.handSpace else {
+            session.otherPoseSince = nil
+            return
         }
-        return match
+        if isScrollPose(hand) {
+            session.otherPoseSince = nil
+            session.poseLastSeenAt = time
+            session.handScale = max(session.handScale, handSpace.wristToMiddleMCPDistance)
+        } else if isUpright(handSpace, in: session), isOtherPose(handSpace.landmarks) {
+            session.otherPoseSince = session.otherPoseSince ?? time
+        } else {
+            session.otherPoseSince = nil
+        }
+    }
+
+    private func isUpright(_ handSpace: HandSpace, in session: Session) -> Bool {
+        handSpace.wristToMiddleMCPDistance >= session.handScale * config.uprightHandScaleFraction
+    }
+
+    private func isOtherPose(_ landmarks: HandLandmarks) -> Bool {
+        fingerExtension(of: .index, in: landmarks) == .curled
+            || (fingerExtension(of: .ring, in: landmarks) == .extended
+                && fingerExtension(of: .little, in: landmarks) == .extended)
+    }
+
+    private func hasEnded(_ session: Session, at time: Date) -> Bool {
+        if let otherPoseSince = session.otherPoseSince,
+           time.timeIntervalSince(otherPoseSince) >= config.scrollExitSeconds { return true }
+        return time.timeIntervalSince(session.poseLastSeenAt) > config.scrollPoseMemorySeconds
+    }
+
+    private func isScrollPose(_ hand: HandFrame) -> Bool {
+        guard let landmarks = hand.handSpace?.landmarks,
+              fingerExtension(of: .index, in: landmarks) == .extended,
+              fingerExtension(of: .ring, in: landmarks) == .curled,
+              fingerExtension(of: .little, in: landmarks) == .curled else { return false }
+        return switch fingerExtension(of: .middle, in: landmarks) {
+        case .extended: true
+        case .unclear: isCutOffByFrameTop(hand)
+        case .curled: false
+        }
+    }
+
+    /// The middle fingertip is the first to leave the frame when the hand is held high.
+    private func isCutOffByFrameTop(_ hand: HandFrame) -> Bool {
+        guard let indexTip = hand.frameLandmarks[.indexTip] else { return false }
+        return indexTip.y >= 1 - config.frameTopMargin
+    }
+
+    private func fingerExtension(of finger: Finger, in landmarks: HandLandmarks) -> FingerExtension {
+        landmarks.fingerExtension(of: finger, thresholds: config.fingerExtension)
+    }
+
+    /// Dividing by the hand's size makes a swipe count the same near the camera and far from it.
+    private func fingerPosition(in hand: HandFrame, handScale: Double) -> FingerPosition? {
+        guard let tip = hand.frameLandmarks[.indexTip], let knuckle = hand.frameLandmarks.indexOrMiddleKnuckle else { return nil }
+        let palmRise: Double? = if let middleKnuckle = hand.frameLandmarks[.middleMCP], let wrist = hand.frameLandmarks[.wrist] {
+            (middleKnuckle.y - wrist.y) / handScale
+        } else {
+            nil
+        }
+        return FingerPosition(
+            time: hand.capturedAt,
+            tipHeight: tip.y / handScale,
+            knuckleHeight: knuckle.y / handScale,
+            palmRise: palmRise
+        )
     }
 }

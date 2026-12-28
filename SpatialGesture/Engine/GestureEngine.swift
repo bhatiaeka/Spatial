@@ -25,7 +25,7 @@ actor GestureEngine {
     private(set) var state: EngineState = .pausedByUser
 
     private let config: GestureConfig
-    private let scrollInjector: any ScrollInjecting
+    private let pageScroller: any PageScrolling
     private let statesContinuation: AsyncStream<EngineState>.Continuation
     private var handPresence: HandPresence = .absent
     private var scrollRecognizer: TwoFingerScrollRecognizer
@@ -35,9 +35,9 @@ actor GestureEngine {
     private var typingSuppressionEnd = Date.distantPast
     private var lastReadingTime: Date?
 
-    init(config: GestureConfig, scrollInjector: any ScrollInjecting) {
+    init(config: GestureConfig, pageScroller: any PageScrolling) {
         self.config = config
-        self.scrollInjector = scrollInjector
+        self.pageScroller = pageScroller
         scrollRecognizer = TwoFingerScrollRecognizer(config: config)
         (states, statesContinuation) = AsyncStream.makeStream(bufferingPolicy: .bufferingNewest(1))
     }
@@ -47,8 +47,10 @@ actor GestureEngine {
         case .trackingEnabled(let time):
             resume(at: time)
         case .trackingDisabled:
+            pageScroller.stop()
             enter(.pausedByUser)
         case .interruptionBegan:
+            pageScroller.stop()
             isCameraInterrupted = true
             guard state != .pausedByUser else { return }
             enter(.interrupted)
@@ -57,6 +59,7 @@ actor GestureEngine {
             guard state != .pausedByUser else { return }
             resume(at: time)
         case .keystroke(let time):
+            pageScroller.stop()
             typingSuppressionEnd = time.addingTimeInterval(config.typingSuppressionSeconds)
             guard state.isCameraNeeded else { return }
             enter(.suppressedByTyping(until: typingSuppressionEnd))
@@ -75,7 +78,7 @@ actor GestureEngine {
         }
     }
 
-    /// Every state entered this way starts without a hand. Arming restores the hand it was given.
+    /// Every state entered this way starts without a hand.
     private func enter(_ newState: EngineState) {
         handPresence = .absent
         scrollRecognizer.reset()
@@ -106,7 +109,7 @@ actor GestureEngine {
         let remainingSeconds = typingSuppressionEnd.timeIntervalSince(time)
         // A frame captured just before the keystroke can be evaluated after it, leaving slightly more
         // than the full time. Much more than that means the system clock was set back.
-        let longestPlausibleSeconds = config.typingSuppressionSeconds + config.maxReadingGapSeconds
+        let longestPlausibleSeconds = config.typingSuppressionSeconds + config.maxReadingDelaySeconds
         return remainingSeconds > 0 && remainingSeconds <= longestPlausibleSeconds
     }
 
@@ -121,7 +124,9 @@ actor GestureEngine {
     private func forgetHand() {
         switch state {
         case .armed, .activeContinuous: enter(.idle)
-        case .pausedByUser, .interrupted, .suppressedByTyping, .idle: handPresence = .absent
+        case .pausedByUser, .interrupted, .suppressedByTyping, .idle:
+            handPresence = .absent
+            scrollRecognizer.reset()
         }
     }
 
@@ -130,40 +135,63 @@ actor GestureEngine {
         case (.absent, true):
             handPresence = .dwelling(since: time)
         case (.dwelling(let start), true) where time.timeIntervalSince(start) >= config.activationDwellSeconds:
-            enter(.armed)
             handPresence = .ready(lastSeenAt: time)
+            publish(.armed)
         case (.dwelling, false):
             handPresence = .absent
         case (.ready, true):
             handPresence = .ready(lastSeenAt: time)
         case (.ready(let lastSeenAt), false)
-            where time.timeIntervalSince(lastSeenAt) > config.handLossToleranceSeconds:
+            where time.timeIntervalSince(lastSeenAt) > handLossToleranceSeconds:
             enter(.idle)
         case (.absent, false), (.dwelling, true), (.ready, false):
             break
         }
     }
 
+    private var handLossToleranceSeconds: TimeInterval {
+        if case .activeContinuous = state { config.scrollHandLossToleranceSeconds } else { config.handLossToleranceSeconds }
+    }
+
     private func updateScrolling(with readyHand: HandFrame?, at time: Date) {
-        guard case .ready = handPresence else { return }
-        let pixels = scrollRecognizer.update(with: readyHand, at: time)
+        let isArmed = if case .ready = handPresence { true } else { false }
+        let movement = scrollRecognizer.update(with: readyHand, at: time, isArmed: isArmed)
+        guard isArmed else { return }
         let newState: EngineState = scrollRecognizer.isScrolling ? .activeContinuous(.verticalScroll) : .armed
         if newState != state {
             publish(newState)
         }
         // Sent from here rather than through a stream, so nothing can scroll after a later keystroke or pause.
-        if pixels != 0 {
-            scrollInjector.scrollVertically(byPixels: pixels)
+        if movement.pixels != 0 {
+            pageScroller.follow(movement)
         }
     }
 
-    /// The hand in the reading, if it is close enough and inside the active zone.
+    /// The hand in the reading, if it may act in the current state.
     private func readyHand(in reading: HandReading) -> HandFrame? {
-        guard case .hand(let frame) = reading,
-              frame.wristToMiddleMCPDistance >= config.minActivationHandScale,
-              let palm = frame.frameLandmarks[.middleMCP] else { return nil }
-        // The active zone is a fraction of the frame, so undo the aspect correction on x.
-        let palmInFrame = CGPoint(x: palm.x / frame.aspectRatio, y: palm.y)
-        return config.activeZone.contains(palmInFrame) ? frame : nil
+        guard case .hand(let frame) = reading else { return nil }
+        let isReady = switch state {
+        case .activeContinuous: canKeepScrolling(with: frame)
+        case .pausedByUser, .interrupted, .suppressedByTyping, .idle, .armed: canArm(with: frame)
+        }
+        return isReady ? frame : nil
+    }
+
+    private func canArm(with frame: HandFrame) -> Bool {
+        guard let handSpace = frame.handSpace, let palm = frame.frameLandmarks[.middleMCP] else { return false }
+        return handSpace.wristToMiddleMCPDistance >= config.minActivationHandScale
+            && isInActiveZone(palm, aspectRatio: frame.aspectRatio)
+    }
+
+    /// Less strict than arming: fingers tipped forward make the hand look small and often hide the palm.
+    private func canKeepScrolling(with frame: HandFrame) -> Bool {
+        guard frame.frameLandmarks.isIndexFingerVisible else { return false }
+        guard let palm = frame.frameLandmarks[.middleMCP] else { return true }
+        return isInActiveZone(palm, aspectRatio: frame.aspectRatio)
+    }
+
+    /// The active zone is a fraction of the frame, so this undoes the aspect correction on x.
+    private func isInActiveZone(_ palm: SIMD2<Double>, aspectRatio: Double) -> Bool {
+        config.activeZone.contains(CGPoint(x: palm.x / aspectRatio, y: palm.y))
     }
 }

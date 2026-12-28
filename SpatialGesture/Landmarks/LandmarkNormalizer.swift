@@ -10,13 +10,13 @@ enum LandmarkNormalizer {
 
     /// Frame space to hand space. Returns `nil` without a wrist and middle knuckle to define the
     /// origin and scale.
-    static func handSpace(
-        fromFrame landmarks: HandLandmarks
-    ) -> (landmarks: HandLandmarks, wristToMiddleMCPDistance: Double)? {
+    static func handSpace(fromFrame landmarks: HandLandmarks) -> HandSpace? {
         guard let wrist = landmarks[.wrist], let middleMCP = landmarks[.middleMCP] else { return nil }
         let wristToMiddleMCPDistance = simd_distance(wrist, middleMCP)
         guard wristToMiddleMCPDistance > .ulpOfOne else { return nil }
-        let normalized = landmarks.mapPositions { ($0 - wrist) / wristToMiddleMCPDistance }
-        return (normalized, wristToMiddleMCPDistance)
+        return HandSpace(
+            landmarks: landmarks.mapPositions { ($0 - wrist) / wristToMiddleMCPDistance },
+            wristToMiddleMCPDistance: wristToMiddleMCPDistance
+        )
     }
 }

@@ -3,7 +3,7 @@ import simd
 import Testing
 
 struct GestureEngineTests {
-    private let engine = GestureEngine(config: GestureConfig(), scrollInjector: ScrollRecorder())
+    private let engine = GestureEngine(config: GestureConfig(), pageScroller: ScrollRecorder())
 
     @Test func startsPausedAndIgnoresHandsUntilEnabled() async {
         await showHand(from: 0, to: 1)
@@ -42,11 +42,9 @@ struct GestureEngineTests {
         for step in 0..<20 {
             await engine.handle(.handReading(.hand(HandFrame(
                 capturedAt: testStart.addingTimeInterval(Double(step) * 0.033),
-                trackedHandID: template.trackedHandID,
                 aspectRatio: template.aspectRatio,
                 frameLandmarks: template.frameLandmarks,
-                normalizedLandmarks: template.normalizedLandmarks,
-                wristToMiddleMCPDistance: template.wristToMiddleMCPDistance
+                handSpace: template.handSpace
             ))))
         }
 
@@ -123,6 +121,15 @@ struct GestureEngineTests {
         await showHand(from: 40, to: 40.3)
 
         #expect(await engine.state == .armed)
+    }
+
+    /// A slow computer can handle a frame long after it was captured.
+    @Test func aLateFrameDoesNotEndTheTypingSuppression() async {
+        await engine.handle(.trackingEnabled(at: time(0)))
+        await engine.handle(.keystroke(at: time(1)))
+        await showHand(from: 0.5, to: 0.5)
+
+        #expect(await engine.state == .suppressedByTyping(until: time(2.5)))
     }
 
     @Test func theMiddleKnuckleDecidesWhetherTheHandIsInTheZone() async {

@@ -10,19 +10,23 @@ struct DetectedHand: Equatable, Sendable {
     let visionLandmarks: HandLandmarks
 }
 
+/// The shape of a hand, wherever it is and however far away.
+struct HandSpace: Equatable, Sendable {
+    /// Wrist at the origin, 1.0 = wrist-to-middle-knuckle distance.
+    let landmarks: HandLandmarks
+    /// Relative depth proxy in frame-space units. Larger means closer to the camera.
+    let wristToMiddleMCPDistance: Double
+}
+
 /// One smoothed hand observation, carried in both coordinate spaces the app uses.
 struct HandFrame: Equatable, Sendable {
     let capturedAt: Date
-    /// Changes when the wrist jumps too far to be the same hand, so the distance is not movement.
-    let trackedHandID: Int
     /// Camera frame width divided by height.
     let aspectRatio: Double
     /// Frame space: mirrored, bottom-left origin, 1.0 = camera frame height on both axes.
     let frameLandmarks: HandLandmarks
-    /// Hand space: wrist at the origin, 1.0 = wrist-to-middle-knuckle distance.
-    let normalizedLandmarks: HandLandmarks
-    /// Relative depth proxy in frame-space units. Larger means closer to the camera.
-    let wristToMiddleMCPDistance: Double
+    /// `nil` without a reliable wrist and middle knuckle, which is common while the fingers tip forward.
+    let handSpace: HandSpace?
 }
 
 enum HandReading: Equatable, Sendable {
