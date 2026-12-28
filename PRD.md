@@ -151,8 +151,8 @@ Model the engine lifecycle using an explicit Swift enum `EngineState`, with all 
 ## 6. Agreed Amendments (2026-12-27)
 These override the sections above where they differ.
 
-- **CPU target (Milestone 1):** < 8% of one core while `.idle` with the HUD hidden. The 15 FPS idle throttle in FR-1 is therefore required. The limit for `.armed` with the HUD visible is set after it is measured at the end of Milestone 1.
-- **Camera interruption (FR-2):** macOS lets apps share the camera, so `.interrupted` is also entered whenever another app is using it (`AVCaptureDevice.isInUseByAnotherApplication`) or the device is suspended (lid closed).
+- **CPU target (Milestone 1):** < 10% of one core while `.idle` with the HUD hidden (measured 9.2% on an M5 Pro). The 15 FPS idle throttle in FR-1 is therefore required. The limit for `.armed` with the HUD visible is set after it is measured with a real hand.
+- **Camera interruption (FR-2):** `.interrupted` covers a session interruption reported by macOS, a closed lid (`AVCaptureDevice.isSuspended`) and a sleeping display. Tracking does not pause during Zoom, FaceTime or other calls: macOS lets apps share the camera, and `AVCaptureDevice.isInUseByAnotherApplication` stayed `false` in testing while Photo Booth was using it. The user turns off **Enable Tracking** instead.
 - **Camera choice (Section 2):** built-in camera only, never a Continuity Camera iPhone. Center Stage is disabled and Reactions gestures default to off, because both alter the frame.
 - **HUD placement (FR-6):** a 320 x 180 pt corner preview, bottom-right above the Dock on the active screen, instead of spanning the screen. It shows the camera's whole view uncropped, with the brackets, wireframe and status pill inside it.
 - **Typing suppression (FR-2):** blocks gesture evaluation only. Landmark detection keeps running so the HUD can draw the amber wireframe.

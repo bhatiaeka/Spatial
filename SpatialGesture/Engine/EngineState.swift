@@ -3,7 +3,7 @@ import Foundation
 enum EngineState: Equatable, Sendable {
     /// Turned off from the menu bar. The camera is stopped.
     case pausedByUser
-    /// The camera is unavailable or in use elsewhere, or the display is asleep. The camera is stopped.
+    /// macOS interrupted the camera, the lid is closed, or the display is asleep. The camera is stopped.
     case interrupted
     case suppressedByTyping(until: Date)
     /// No hand is ready: none detected, outside the active zone, or too far from the camera.

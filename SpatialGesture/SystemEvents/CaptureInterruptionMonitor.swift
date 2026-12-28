@@ -9,19 +9,19 @@ protocol CaptureInterruptionMonitoring {
 
 /// Watches for anything that should release the camera.
 ///
-/// macOS lets apps share a camera, so a video call does not interrupt our session. Calls are detected
-/// through `isInUseByAnotherApplication` instead.
+/// Video calls are not among the causes. macOS lets apps share a camera, and in testing
+/// `AVCaptureDevice.isInUseByAnotherApplication` stayed `false` while Photo Booth was using it.
 @MainActor
 final class CaptureInterruptionMonitor: CaptureInterruptionMonitoring {
     private enum Cause {
-        case sessionInterrupted, displayAsleep, cameraSuspended, cameraInUseElsewhere
+        case sessionInterrupted, displayAsleep, cameraSuspended
     }
 
     let isInterrupted: AsyncStream<Bool>
     private let isInterruptedContinuation: AsyncStream<Bool>.Continuation
     private let camera: AVCaptureDevice?
     private var activeCauses: Set<Cause> = []
-    private var cameraObservations: [NSKeyValueObservation] = []
+    private var suspensionObservation: NSKeyValueObservation?
 
     init(camera: AVCaptureDevice?) {
         self.camera = camera
@@ -36,11 +36,8 @@ final class CaptureInterruptionMonitor: CaptureInterruptionMonitoring {
         track(.displayAsleep, isActive: true, on: NSWorkspace.screensDidSleepNotification, from: workspaceCenter)
         track(.displayAsleep, isActive: false, on: NSWorkspace.screensDidWakeNotification, from: workspaceCenter)
 
-        if let camera {
-            cameraObservations = [
-                track(.cameraSuspended, on: \.isSuspended, of: camera),
-                track(.cameraInUseElsewhere, on: \.isInUseByAnotherApplication, of: camera)
-            ]
+        suspensionObservation = camera?.observe(\.isSuspended, options: .initial) { [weak self] _, _ in
+            Task { @MainActor in self?.refreshCameraSuspension() }
         }
     }
 
@@ -50,21 +47,11 @@ final class CaptureInterruptionMonitor: CaptureInterruptionMonitoring {
         }
     }
 
-    private func track(
-        _ cause: Cause,
-        on property: KeyPath<AVCaptureDevice, Bool> & Sendable,
-        of camera: AVCaptureDevice
-    ) -> NSKeyValueObservation {
-        camera.observe(property, options: .initial) { [weak self] _, _ in
-            Task { @MainActor in self?.refresh(cause, from: property) }
-        }
-    }
-
-    /// Reads the property now instead of using the callback's value, so callbacks that arrive out of
+    /// Reads the property now instead of using the observed value, so callbacks that arrive out of
     /// order still end on the current one.
-    private func refresh(_ cause: Cause, from property: KeyPath<AVCaptureDevice, Bool> & Sendable) {
+    private func refreshCameraSuspension() {
         guard let camera else { return }
-        set(cause, isActive: camera[keyPath: property])
+        set(.cameraSuspended, isActive: camera.isSuspended)
     }
 
     private func set(_ cause: Cause, isActive: Bool) {

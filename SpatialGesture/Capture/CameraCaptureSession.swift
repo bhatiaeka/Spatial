@@ -73,6 +73,10 @@ actor CameraCaptureSession: HandFrameSource {
         }
         let output = AVCaptureVideoDataOutput()
         output.alwaysDiscardsLateVideoFrames = true
+        // The camera's native format. The output's default, 4:2:2, costs more CPU.
+        output.videoSettings = [
+            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
+        ]
         output.setSampleBufferDelegate(frameProcessor, queue: captureQueue)
 
         session.beginConfiguration()
