@@ -1,0 +1,335 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+		5A0200000000000000000001 /* SpatialGesture.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = SpatialGesture.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		5A0200000000000000000002 /* SpatialGestureTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = SpatialGestureTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		5A0300000000000000000001 /* Exceptions for "App" folder in "SpatialGesture" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+			);
+			target = 5A0500000000000000000001 /* SpatialGesture */;
+		};
+		5A0100000000000000000001 /* App */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				5A0300000000000000000001,
+			);
+			path = App;
+			sourceTree = "<group>";
+		};
+		5A0100000000000000000002 /* Capture */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = Capture;
+			sourceTree = "<group>";
+		};
+		5A0100000000000000000003 /* Landmarks */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = Landmarks;
+			sourceTree = "<group>";
+		};
+		5A0100000000000000000004 /* Engine */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = Engine;
+			sourceTree = "<group>";
+		};
+		5A0100000000000000000005 /* SystemEvents */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = SystemEvents;
+			sourceTree = "<group>";
+		};
+		5A0100000000000000000006 /* MenuBar */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = MenuBar;
+			sourceTree = "<group>";
+		};
+		5A0100000000000000000007 /* HUD */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = HUD;
+			sourceTree = "<group>";
+		};
+		5A0100000000000000000014 /* SpatialGestureTests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = SpatialGestureTests;
+			sourceTree = "<group>";
+		};
+		5A0700000000000000000000 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		5A0700000000000000000001 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		5A0700000000000000000002 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		5A070000000000000000000A /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		5A070000000000000000000B /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		5A070000000000000000000C /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		5A0400000000000000000001 = {
+			isa = PBXGroup;
+			children = (
+				5A0400000000000000000002 /* SpatialGesture */,
+				5A0100000000000000000014 /* SpatialGestureTests */,
+				5A0400000000000000000003 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		5A0400000000000000000002 /* SpatialGesture */ = {
+			isa = PBXGroup;
+			children = (
+				5A0100000000000000000001 /* App */,
+				5A0100000000000000000002 /* Capture */,
+				5A0100000000000000000003 /* Landmarks */,
+				5A0100000000000000000004 /* Engine */,
+				5A0100000000000000000005 /* SystemEvents */,
+				5A0100000000000000000006 /* MenuBar */,
+				5A0100000000000000000007 /* HUD */,
+			);
+			path = SpatialGesture;
+			sourceTree = "<group>";
+		};
+		5A0400000000000000000003 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				5A0200000000000000000001 /* SpatialGesture.app */,
+				5A0200000000000000000002 /* SpatialGestureTests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		5A0500000000000000000001 /* SpatialGesture */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 5A0800000000000000000002;
+			buildPhases = (
+				5A0700000000000000000000 /* Sources */,
+				5A0700000000000000000001 /* Frameworks */,
+				5A0700000000000000000002 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				5A0100000000000000000001 /* App */,
+				5A0100000000000000000002 /* Capture */,
+				5A0100000000000000000003 /* Landmarks */,
+				5A0100000000000000000004 /* Engine */,
+				5A0100000000000000000005 /* SystemEvents */,
+				5A0100000000000000000006 /* MenuBar */,
+				5A0100000000000000000007 /* HUD */,
+			);
+			name = SpatialGesture;
+			productName = SpatialGesture;
+			productReference = 5A0200000000000000000001 /* SpatialGesture.app */;
+			productType = "com.apple.product-type.application";
+		};
+		5A0500000000000000000002 /* SpatialGestureTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 5A0800000000000000000003;
+			buildPhases = (
+				5A070000000000000000000A /* Sources */,
+				5A070000000000000000000B /* Frameworks */,
+				5A070000000000000000000C /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				5A0100000000000000000003 /* Landmarks */,
+				5A0100000000000000000004 /* Engine */,
+				5A0100000000000000000014 /* SpatialGestureTests */,
+			);
+			name = SpatialGestureTests;
+			productName = SpatialGestureTests;
+			productReference = 5A0200000000000000000002 /* SpatialGestureTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+		5A0600000000000000000001 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastUpgradeCheck = 2720;
+			};
+			buildConfigurationList = 5A0800000000000000000001;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = 5A0400000000000000000001;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 5A0400000000000000000003 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				5A0500000000000000000001 /* SpatialGesture */,
+				5A0500000000000000000002 /* SpatialGestureTests */,
+			);
+		};
+		5A0900000000000000000000 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ARCHS = arm64;
+				CODE_SIGN_IDENTITY = "Apple Development";
+				CODE_SIGN_STYLE = Automatic;
+				COPY_PHASE_STRIP = NO;
+				DEAD_CODE_STRIPPING = YES;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				DEVELOPMENT_TEAM = JUL6YYVAYM;
+				ENABLE_TESTABILITY = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				MACOSX_DEPLOYMENT_TARGET = 15.0;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = macosx;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_TREAT_WARNINGS_AS_ERRORS = YES;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Debug;
+		};
+		5A0900000000000000000001 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ARCHS = arm64;
+				CODE_SIGN_IDENTITY = "Apple Development";
+				CODE_SIGN_STYLE = Automatic;
+				COPY_PHASE_STRIP = NO;
+				DEAD_CODE_STRIPPING = YES;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				DEVELOPMENT_TEAM = JUL6YYVAYM;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				MACOSX_DEPLOYMENT_TARGET = 15.0;
+				SDKROOT = macosx;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_TREAT_WARNINGS_AS_ERRORS = YES;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Release;
+		};
+		5A090000000000000000000A /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = SpatialGesture/App/SpatialGesture.entitlements;
+				COMBINE_HIDPI_IMAGES = YES;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = SpatialGesture/App/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.spatialgesture.app;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+			};
+			name = Debug;
+		};
+		5A090000000000000000000B /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = SpatialGesture/App/SpatialGesture.entitlements;
+				COMBINE_HIDPI_IMAGES = YES;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = SpatialGesture/App/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.spatialgesture.app;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+			};
+			name = Release;
+		};
+		5A0900000000000000000014 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.spatialgesture.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+			};
+			name = Debug;
+		};
+		5A0900000000000000000015 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.spatialgesture.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+			};
+			name = Release;
+		};
+		5A0800000000000000000001 = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				5A0900000000000000000000 /* Debug */,
+				5A0900000000000000000001 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		5A0800000000000000000002 = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				5A090000000000000000000A /* Debug */,
+				5A090000000000000000000B /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		5A0800000000000000000003 = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				5A0900000000000000000014 /* Debug */,
+				5A0900000000000000000015 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+	};
+	rootObject = 5A0600000000000000000001 /* Project object */;
+}

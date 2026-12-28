@@ -1,0 +1,24 @@
+import CoreGraphics
+import Foundation
+
+/// Every tunable threshold in one place.
+struct GestureConfig: Sendable {
+    var typingSuppressionSeconds: TimeInterval = 1.5
+
+    /// Fraction of the mirrored camera frame, bottom-left origin: center 70% wide, upper 75% high.
+    var activeZone = CGRect(x: 0.15, y: 0.25, width: 0.70, height: 0.75)
+    /// Minimum `wristToMiddleMCPDistance`, in frame heights.
+    var minActivationHandScale = 0.14
+    var activationDwellSeconds: TimeInterval = 0.2
+    /// How long `.armed` survives without a ready hand, so a flickering detection does not drop it.
+    var handLossToleranceSeconds: TimeInterval = 0.1
+
+    /// A longer silence from the camera restarts the dwell. At 15 FPS, one dropped frame leaves 0.13 s.
+    var maxReadingGapSeconds: TimeInterval = 0.2
+
+    var minJointConfidence: Float = 0.3
+    var smoothing = OneEuroParameters(minCutoffHz: 1.5, beta: 6.0, derivativeCutoffHz: 1.0)
+
+    var idleInferenceFramesPerSecond = 15.0
+    var activeInferenceFramesPerSecond = 30.0
+}

@@ -1,0 +1,173 @@
+# SpatialGesture — Product Requirements Document (PRD)
+
+## 1. Product Overview & Objective
+**SpatialGesture** is a native, non-sandboxed macOS (macOS 15+) menu-bar application that uses the built-in MacBook Pro webcam to provide low-latency, zero-false-positive touchless control for blanket vertical scrolling and custom user-recorded shortcuts (including system media/volume controls)—paired with an optional toggleable 60 FPS wireframe HUD.
+
+### Core Success Criteria
+1. **Zero "Midas Touch" False Positives:** Normal typing, trackpad use, face touching, or reaching across the desk never triggers unintended OS actions.
+2. **Low-Fatigue Ergonomics:** Continuous scrolling works reliably with elbows resting on the desk (no prolonged mid-air arm holding).
+3. **Verified Customizability:** The user can record and verify any custom static pose or dynamic hand gesture in two quick takes and bind it to a media control, keyboard shortcut, Apple Shortcut/URL, or script.
+
+---
+
+## 2. Explicit Non-Goals (Out of Scope — Do Not Build)
+- **No Cursor / Mouse Pointer Replacement:** Do not map hand position to the macOS mouse cursor.
+- **No Wrist-Rotation / Dial Gestures (No Air-Dial):** Two-Finger Vertical Scroll is the sole built-in continuous gesture; volume, playback, and other actions are handled via custom gestures.
+- **No Cloud, Telemetry, or Network Calls:** 100% local on-device execution; zero analytics, accounts, or network sockets.
+- **No iPhone / Multi-Camera Streaming in V1:** Target `AVCaptureDevice.default(for: .video)` (standard macOS camera input only).
+- **No Multi-Hand Gestures in V1:** Track a single dominant hand (`maximumHandCount = 1`) to halve Vision compute and eliminate multi-hand ambiguity.
+- **No Custom ML Model Training Pipeline:** Use Apple's native Vision hand pose landmarks and lightweight Dynamic Time Warping (DTW) / cosine-angle matching—do not build CoreML training scripts or Python bridges.
+- **No Browser Tab Inspection / Private APIs:** Do not inspect browser tabs via AppleScript or use private `MediaRemote` frameworks.
+- **No Unrequested UI Bloat:** No onboarding wizards, themes, sound packs, or complex preference panes beyond what is specified in Section 4 (FR-6).
+
+---
+
+## 3. Technical Stack, Distribution & Concurrency Mandate
+- **Language & Target:** Swift 6 (strict concurrency enabled), macOS 15.0+ (Apple Silicon).
+- **Distribution & Entitlements:**
+  - **Non-Sandboxed** (`com.apple.security.app-sandbox = false`, direct distribution) to permit global keyboard monitoring, `CGEvent` injection, and AppleScript/shell execution.
+  - Required `Info.plist` keys: `NSCameraUsageDescription`, `NSAppleEventsUsageDescription`.
+  - Required runtime permissions: **Camera** (capture), **Accessibility** (global `.keyDown` monitoring and `CGEvent` injection), and **Input Monitoring** (if using a `CGEventTap` fallback).
+- **Required Native Frameworks (Use Before Writing Custom Code):**
+  - `AVFoundation` — Webcam frame capture up to 30 FPS (negotiated to hardware max).
+  - `Vision` (`DetectHumanHandPoseRequest` / `VNDetectHumanHandPoseRequest`) — 21-point hand landmark extraction.
+  - `simd` — All 2D/3D vector subtraction, normalization, dot products, and Euclidean distances (do not write custom `Vec2`/`Vec3` structs).
+  - `CoreGraphics` (`CGEvent`), `AppKit` (`NSWorkspace`, `NSEvent`), & `CoreAudio` — Standard key/scroll injection, system-defined media key events (or `CoreAudio` default output volume control), active app detection, and global typing detection.
+  - `SwiftUI` (`Canvas`) + `AppKit` (`NSPanel`/`NSWindow`) — Menu bar UI, custom gesture manager window, and click-through 60 FPS wireframe HUD (do not use Metal for V1).
+- **Permitted Lightweight Packages (Optional, Vet First):**
+  - Existing Swift implementations of One Euro Filter (1€ Filter) or Dynamic Time Warping (DTW) if clean, dependency-free, and maintained; otherwise implement concisely (< 100 lines each) using `simd`.
+- **Swift 6 Concurrency Boundary:**
+  - Process non-`Sendable` `CMSampleBuffer` frames and Vision requests synchronously on a dedicated serial `DispatchQueue`.
+  - Emit an immutable `Sendable` `HandFrame` struct across an `AsyncStream` into the state-machine actor / `@MainActor` UI layer.
+
+---
+
+## 4. Functional Requirements
+
+### FR-1: Vision Capture & Landmark Normalization Pipeline
+- **Capture Rate & Power Management:**
+  - Capture video frames at up to **30 FPS** (MacBook Pro built-in webcam hardware limit; optionally throttle Vision inference to **15 FPS** while `.idle` to reduce CPU/thermals) on a dedicated serial background `DispatchQueue`, dropping stale frames (`alwaysDiscardsLateVideoFrames = true`).
+  - Completely stop `AVCaptureSession` when `.pausedByUser` or `.interrupted` so the macOS green camera indicator LED turns off.
+- **Landmark Extraction:**
+  - Extract 21 hand landmarks for a single hand (`maximumHandCount = 1`).
+- **Aspect-Ratio Correction, Mirroring & Coordinate Normalization:**
+  - Convert Vision's normalized `[0, 1]` bottom-left coordinates into **aspect-corrected, horizontally mirrored** coordinates (`x = (1.0 - rawX) * aspectRatio`, `y = rawY`) *before* any distance or angle calculation so 16:9 framing does not distort `simd_distance`.
+  - Translate all 21 landmarks so `wrist == (0, 0)`.
+  - Normalize scale by dividing all coordinates by `simd_distance(wrist, middleMCP)`.
+  - Expose `wristToMiddleMCPDistance` (in aspect-corrected frame units) as the relative Z-depth proxy.
+- **Temporal Smoothing:**
+  - Apply a One Euro Filter (`minCutoff`, `beta`, `dCutoff`) per landmark coordinate to remove webcam jitter without adding lag to fast flicks.
+
+### FR-2: Anti-Midas-Touch Guardrail State Machine
+Model the engine lifecycle using an explicit Swift enum `EngineState`, with all tunable thresholds centralized in a `GestureConfig` struct:
+- `.pausedByUser` — Manually toggled off from the menu bar; `AVCaptureSession` is stopped.
+- `.interrupted` — Automatically entered on `AVCaptureSession.wasInterruptedNotification` (e.g., Zoom/FaceTime claiming camera), lid close, or `NSWorkspace.screensDidSleepNotification`; resumes cleanly when the interruption ends.
+- `.suppressedByTyping(until: Date)` — Triggered via `NSEvent.addGlobalMonitorForEvents(matching: .keyDown)`; blocks all gesture evaluation for **1.5 seconds** after any keystroke.
+- `.idle` — No hand detected, hand is outside the active desk ROI (default: center 70% width × upper 75% height), or `wristToMiddleMCPDistance < minActivationHandScale` (default: `0.14`, hand down near keyboard/trackpad).
+- `.armed` — Hand scale exceeds `minActivationHandScale` inside the active desk ROI for at least **200 ms** (dwell filter to reject passing/reaching movements).
+- `.activeContinuous(.verticalScroll)` — Actively tracking Two-Finger Vertical Scroll. **Precedence rule:** custom gesture matching is suspended while in `.activeContinuous` and resumes only upon returning to `.armed`.
+- `.cooldown(until: Date)` — Brief post-trigger refractory period (**500 ms**) after firing a discrete custom gesture so a single motion never double-fires.
+
+### FR-3: Built-In Continuous Micro-Gesture (Elbow-on-Desk Mode)
+1. **Two-Finger Vertical Scroll (Blanket Scrolling):**
+   - **Entry:** `indexTip` and `middleTip` extended while `ringTip` and `littleTip` are curled toward the palm for >= **150 ms**.
+   - **Curl Metric:** A finger is extended when `simd_distance(tip, wrist) > simd_distance(pip, wrist) * 1.15`, and curled when below `1.05`.
+   - **Tracking:** Map vertical wrist displacement (`dy`) into smooth `CGEvent(scrollWheelEvent2Source:...)` events with a deadzone (`|dy| < 0.008`) to prevent drift.
+   - **Exit:** Require **100 ms exit hysteresis** after the finger pose breaks before exiting scroll lock, preventing stutter from single-frame landmark flicker.
+
+### FR-4: Two-Take Verified Custom Gesture Recorder & Matcher
+- **2× Setup Verification Flow:**
+  1. User opens **Manage & Record Custom Gestures...** from the menu bar, enters a gesture name, and maps an action (see Action Bindings below).
+  2. **Take 1 (Learn):** User clicks **Record**, sees a 3-second countdown, and performs the gesture once (up to a 2.0-second capture window).
+  3. **Take 2 (Verify):** User sees a second 3-second countdown and repeats the same gesture. The engine compares Take 2 against Take 1:
+     - If they match within the verification tolerance, the gesture is marked **Verified**, its personal matching threshold is auto-calibrated from the Take 1–Take 2 distance, and it is ready to save.
+     - If they do not match closely enough, the UI prompts the user to retry.
+  4. **Daily Execution:** Once saved, performing the gesture **once** while `.armed` fires its bound action immediately—even when the wireframe HUD is hidden.
+- **Static vs. Dynamic Classification & Trimming:**
+  - Automatically apply **motion-energy trimming** to strip leading and trailing stillness from each recording.
+  - Classify trimmed recordings as either a **Static Pose** (low total landmark displacement; matched via single-frame cosine/Euclidean distance held for **250 ms**) or a **Dynamic Gesture** (variable-length sequence matched via DTW).
+- **Feature Representation & Persistence:**
+  - Store each frame as a scale-invariant feature vector of normalized joint positions + key inter-finger angles, along with the calibrated threshold and action binding, persisted locally to a single JSON file at `~/Library/Application Support/SpatialGesture/gestures.json`.
+- **Real-Time Matching & Calibration:**
+  - Maintain a rolling ring buffer (2.0 seconds) of normalized frames while in `.armed` state only.
+  - Compare against saved dynamic templates via DTW with early-abandon pruning and strict null-rejection so random desk movements never match.
+  - Include a 3-step global sensitivity setting (**Strict / Balanced / Loose**) and a live **match score vs. threshold** readout inside the Custom Gestures window.
+- **Action Bindings (V1 Scope):**
+  1. **System Media Controls (One-Click Presets):** Dropdown for **Play/Pause**, **Volume Up**, **Volume Down**, **Mute**, **Next Track**, and **Previous Track**—dispatched via system-defined media key events (`NSEvent.otherEvent(with: .systemDefined, subtype: 8, ...)`) or `CoreAudio` for volume/mute.
+  2. **Keyboard Shortcut (Press-to-Capture):** Interactive shortcut recorder field that captures any physical key combo (e.g., `Space`, `Cmd+Shift+M`, `Cmd+]`) and injects it via `CGEvent`.
+  3. **Open URL / Apple Shortcut:** Text field for a URL or deep link (e.g., `shortcuts://run-shortcut?name=...` or Raycast URL scheme).
+  4. **AppleScript / Shell Command:** Optional text field to execute a custom script or command.
+
+### FR-5: App-Aware Scroll Context
+- Observe `NSWorkspace.shared.frontmostApplication?.bundleIdentifier` strictly:
+  - **Default (Blanket Scrolling Across macOS):** Two-Finger Vertical Scroll and all custom gestures are active across all standard apps (browsers, Preview, Spotify, Finder, Slack, Notes, etc.).
+  - **Coding / Terminal Apps** (`com.apple.dt.Xcode`, `com.microsoft.VSCode`, `com.todesktop.230313mzl4w4u92` [Cursor], `com.apple.Terminal`, `com.googlecode.iterm2`):
+    - Two-Finger Vertical Scroll is **paused by default** to prevent accidental viewport jumps while coding; custom gestures remain active.
+    - User can override this anytime via the **Enable Scrolling in Coding Apps** toggle in the menu bar.
+
+### FR-6: Menu-Bar UI & Toggleable Wireframe HUD
+- **Menu Bar (`MenuBarExtra`, `LSUIElement = true`):**
+  - Dynamic icon reflecting current `EngineState` (Active, Typing Paused, Interrupted, Disabled).
+  - Current status & frontmost app badge (e.g., `Armed • Safari`, `Scroll Paused • VS Code`).
+  - Toggles:
+    - **Enable Tracking** (turns `AVCaptureSession` on/off).
+    - **Show Wireframe HUD** (shows/hides the 60 FPS overlay; custom gestures and scrolling continue working when hidden).
+    - **Enable Scrolling in Coding Apps** (overrides the Coding/Terminal scroll pause).
+  - Button: **Manage & Record Custom Gestures...** (opens the compact SwiftUI manager window with action picker, 2-take recording/verification flow, sensitivity selector, live match score readout, and delete controls).
+  - Permission status indicators with direct deep links to System Settings (**Camera**, **Accessibility**, and **Input Monitoring** if applicable), plus **Quit**.
+- **Wireframe HUD Overlay:**
+  - Transparent, click-through (`ignoresMouseEvents = true`), floating `NSPanel`/`NSWindow` (`level = .floating`, `collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]`) spanning the active screen (screen containing the frontmost window, falling back to `NSScreen.main`).
+  - Rendered via **SwiftUI `Canvas`** at **60 FPS** (interpolating between 30 FPS Vision frames):
+    - **Color-Coded 21-Point Hand Wireframe:** Keypoints and bone connections colored by state (`Dim gray` = `.idle`, `Crisp cyan/white` = `.armed`, `Bright green` = `.activeContinuous`, `Muted amber` = `.suppressedByTyping`).
+    - **Subtle Active Zone Brackets:** Four faint corner brackets indicating the active desk ROI while `.idle`, fading out once `.armed`.
+    - **Compact Frosted-Glass Status Pill:** Displays current `EngineState` and briefly flashes a confirmation label when a custom gesture fires (e.g., `✓ Volume Up`, `✓ Play/Pause`).
+
+---
+
+## 5. Phased Milestones & Acceptance Criteria
+
+### Milestone 1: Vision Pipeline, State Machine & Wireframe HUD (No OS Injection Yet)
+- **Deliverables:** Non-sandboxed macOS 15+ Swift 6 project setup, 30 FPS camera capture with `AVCaptureSession` start/stop lifecycle, Vision single-hand detection, aspect-corrected `simd` normalization, One Euro filter, `EngineState` machine (including `.interrupted` and 1.5s typing suppression), menu-bar dropdown, and 60 FPS interpolated SwiftUI `Canvas` wireframe HUD (color-coded wireframe, `.idle` corner brackets, status pill).
+- **Acceptance Criteria:**
+  - Capture/Vision runs at up to 30 FPS and HUD renders smoothly at 60 FPS with < 8% CPU on Apple Silicon.
+  - Toggling **Enable Tracking** off (`.pausedByUser`) immediately turns off the MacBook's green camera LED.
+  - Typing rapidly in any app immediately switches state to `.suppressedByTyping` and blocks hand tracking for 1.5s.
+  - Hands resting down near the keyboard stay `.idle`; raising a hand into the ROI transitions cleanly to `.armed`.
+
+### Milestone 2: Blanket Two-Finger Vertical Scroll & App-Aware Pause
+- **Deliverables:** Two-Finger Vertical Scroll (geometric curl metric + deadzone + 100 ms exit hysteresis), `CGEvent` scroll wheel injection, Accessibility permission checker with System Settings deep link, and `NSWorkspace` Coding/Terminal scroll pause with menu-bar override toggle.
+- **Acceptance Criteria:**
+  - Two-Finger Vertical Scroll smoothly scrolls across Safari, Preview, Spotify, and Finder without stuttering across brief landmark flickers.
+  - Switching to Xcode, VS Code, Cursor, or Terminal automatically pauses scrolling (reflected in the menu-bar badge) unless **Enable Scrolling in Coding Apps** is toggled on.
+
+### Milestone 3: Two-Take Verified Custom Gesture Recorder & Matcher
+- **Deliverables:** **Manage & Record Custom Gestures...** window, 2-take recording/verification flow with 3-second countdowns and threshold auto-calibration, motion-energy trimming, static pose vs. dynamic DTW classification, JSON persistence, rolling ring-buffer matcher with Strict/Balanced/Loose sensitivity + live score readout, and action runner (one-click System Media presets, press-to-capture Keyboard Shortcuts, URL/Apple Shortcuts, AppleScript/shell).
+- **Acceptance Criteria:**
+  - Recording and verifying a custom static pose or dynamic gesture in 2 takes reliably triggers its bound action (e.g., Play/Pause, Volume Up, or custom shortcut) on a single execution in `.armed`—even with the wireframe HUD hidden.
+  - Custom gesture matching stays suspended during `.activeContinuous(.verticalScroll)` and silent during normal desk movement.
+
+---
+
+## 6. Agreed Amendments (2026-12-27)
+These override the sections above where they differ.
+
+- **CPU target (Milestone 1):** < 8% of one core while `.idle` with the HUD hidden. The 15 FPS idle throttle in FR-1 is therefore required. The limit for `.armed` with the HUD visible is set after it is measured at the end of Milestone 1.
+- **Camera interruption (FR-2):** macOS lets apps share the camera, so `.interrupted` is also entered whenever another app is using it (`AVCaptureDevice.isInUseByAnotherApplication`) or the device is suspended (lid closed).
+- **Camera choice (Section 2):** built-in camera only, never a Continuity Camera iPhone. Center Stage is disabled and Reactions gestures default to off, because both alter the frame.
+- **HUD placement (FR-6):** a 320 x 180 pt corner preview, bottom-right above the Dock on the active screen, instead of spanning the screen. It shows the camera's whole view uncropped, with the brackets, wireframe and status pill inside it.
+- **Typing suppression (FR-2):** blocks gesture evaluation only. Landmark detection keeps running so the HUD can draw the amber wireframe.
+- **Permissions (Section 3):** Accessibility is needed from Milestone 1 for typing detection. Input Monitoring is not used.
+- **Smoothing order (FR-1):** One Euro filtering runs in aspect-corrected frame space, before wrist translation and scaling. Each `HandFrame` carries both frame-space and normalized landmarks, because wrist displacement is always zero in normalized space.
+- **Single hand (Section 2):** the tracked hand is the one Vision returns. Smoothing resets when the hand switches.
+- **Active zone test (FR-2):** the middle knuckle (`middleMCP`) decides whether the hand is inside the ROI.
+- **Tracking loss (FR-2):** `.armed` tolerates 100 ms of lost or out-of-zone tracking before returning to `.idle`.
+- **Joint confidence (FR-1):** joints below 0.3 confidence are ignored. Without a reliable wrist and middle knuckle, no hand is reported.
+- **Menu toggles (FR-6):** remembered between launches. Tracking and the HUD are on at first launch.
+- **Vision API (Section 3):** `VNDetectHumanHandPoseRequest`, because `DetectHumanHandPoseRequest` is async-only and cannot run synchronously on the capture queue.
+- **AppleScript usage text (Section 3):** `NSAppleEventsUsageDescription` is added in Milestone 3, together with the AppleScript action that needs it.
+- **Identity:** bundle ID `com.spatialgesture.app`, team `JUL6YYVAYM`, Apple Development certificate for development builds.
+
+### To settle before Milestone 3
+- A custom two-finger pose can never fire where scrolling is active: scroll claims it at 150 ms, static poses need 250 ms.
+- Keyboard shortcuts the app injects must be tagged and ignored by its own typing monitor.
+- "Zero false positives" needs a measurable test, such as none in a 30-minute desk session.
