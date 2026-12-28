@@ -158,7 +158,7 @@ These override the sections above where they differ.
 - **Typing suppression (FR-2):** blocks gesture evaluation only. Landmark detection keeps running so the HUD can draw the amber wireframe.
 - **Permissions (Section 3):** Accessibility is needed from Milestone 1 for typing detection. Input Monitoring is not used.
 - **Smoothing order (FR-1):** One Euro filtering runs in aspect-corrected frame space, before wrist translation and scaling. Each `HandFrame` carries both frame-space and normalized landmarks, because wrist displacement is always zero in normalized space.
-- **Single hand (Section 2):** the tracked hand is the one Vision returns. Smoothing resets when the hand switches.
+- **Single hand (Section 2):** the tracked hand is the one Vision returns. Smoothing resets when the hand switches. A wrist that moves faster than 7.5 frame heights per second (0.25 between two frames) is another hand or a bad detection: smoothing resets and the jump never scrolls.
 - **Active zone test (FR-2):** the middle knuckle (`middleMCP`) decides whether the hand is inside the ROI.
 - **Tracking loss (FR-2):** `.armed` tolerates 100 ms of lost or out-of-zone tracking before returning to `.idle`.
 - **Joint confidence (FR-1):** joints below 0.3 confidence are ignored. Without a reliable wrist and middle knuckle, no hand is reported.
@@ -166,7 +166,7 @@ These override the sections above where they differ.
 - **Vision API (Section 3):** `VNDetectHumanHandPoseRequest`, because `DetectHumanHandPoseRequest` is async-only and cannot run synchronously on the capture queue.
 - **AppleScript usage text (Section 3):** `NSAppleEventsUsageDescription` is added in Milestone 3, together with the AppleScript action that needs it.
 - **Scroll direction and speed (FR-3):** the page follows the hand, like natural trackpad scrolling: hand up reads further down. Speed is linear, starts at 3,000 points per camera-frame height, and does not depend on how close the hand is. It is tuned on the real camera.
-- **Scroll deadzone (FR-3):** 0.008 frame heights of accumulated wrist movement in frame space, not per frame, so slow scrolling works and a still hand does not drift.
+- **Scroll deadzone (FR-3):** 0.008 frame heights of accumulated wrist movement in frame space, not per frame, so slow scrolling works and a still hand does not drift. Turning around crosses it on both sides, 0.016 in total.
 - **Scroll pose (FR-3):** a finger between 1.05 and 1.15, or with an undetected joint, is unclear. It cannot start a scroll and does not end one by itself. The 150 ms hold starts once `.armed`.
 - **Scroll exit (FR-3):** scrolling freezes as soon as the pose breaks or the hand is lost, and ends after 100 ms unless all four fingers are clearly right again by then. If they are, the movement in between is caught up.
 - **Interrupted scrolls (FR-2, FR-5):** a keystroke or a change of frontmost app stops a scroll at once. After an app change the pose must be held for 150 ms again.

@@ -1,13 +1,13 @@
 import Foundation
 
-/// Decides when the two-finger pose starts and ends a scroll: index and middle extended, ring and
-/// little curled. The engine feeds it only while the hand is armed.
+/// Decides when the two-finger pose starts and ends a scroll, and how far to scroll in between: index
+/// and middle extended, ring and little curled. The engine feeds it only while the hand is armed.
 struct TwoFingerScrollRecognizer: Sendable {
     private enum Phase {
         case waiting
         case entering(since: Date, lastHeldAt: Date)
         /// `poseBrokenSince` is set from the first wrong pose or missing hand until the right pose returns.
-        case scrolling(poseBrokenSince: Date?)
+        case scrolling(VerticalScrollTracker, poseBrokenSince: Date?)
     }
 
     private enum PoseMatch {
@@ -36,9 +36,19 @@ struct TwoFingerScrollRecognizer: Sendable {
         phase = .waiting
     }
 
+    /// Returns the pixels to scroll, positive when the hand moved up. While the pose is broken the
+    /// tracker is left alone, so a returning pose catches up on the movement in between.
+    mutating func update(with hand: HandFrame?, at time: Date) -> Int32 {
+        updatePhase(with: hand, at: time)
+        guard let hand, case .scrolling(var tracker, poseBrokenSince: nil) = phase else { return 0 }
+        let pixels = tracker.pixels(following: hand)
+        phase = .scrolling(tracker, poseBrokenSince: nil)
+        return pixels
+    }
+
     /// A missing hand counts as a broken pose, so a scroll survives only if the hand comes back with
     /// the pose clearly held.
-    mutating func update(with hand: HandFrame?, at time: Date) {
+    private mutating func updatePhase(with hand: HandFrame?, at time: Date) {
         let match = hand.map { poseMatch(in: $0.normalizedLandmarks) } ?? .broken
         switch (phase, match) {
         case (.waiting, .held):
@@ -47,12 +57,12 @@ struct TwoFingerScrollRecognizer: Sendable {
             continueEntry(startedAt: start, lastHeldAt: lastHeldAt, at: time)
         case (.entering, .unclear), (.entering, .broken):
             phase = .waiting
-        case (.scrolling(let breakTime?), _) where time.timeIntervalSince(breakTime) >= config.scrollExitSeconds:
+        case (.scrolling(_, let breakTime?), _) where time.timeIntervalSince(breakTime) >= config.scrollExitSeconds:
             phase = .waiting
-        case (.scrolling, .held):
-            phase = .scrolling(poseBrokenSince: nil)
-        case (.scrolling(poseBrokenSince: nil), .broken):
-            phase = .scrolling(poseBrokenSince: time)
+        case (.scrolling(let tracker, _), .held):
+            phase = .scrolling(tracker, poseBrokenSince: nil)
+        case (.scrolling(let tracker, poseBrokenSince: nil), .broken):
+            phase = .scrolling(tracker, poseBrokenSince: time)
         case (.waiting, .unclear), (.waiting, .broken), (.scrolling, .unclear), (.scrolling, .broken):
             break
         }
@@ -64,8 +74,9 @@ struct TwoFingerScrollRecognizer: Sendable {
             phase = .entering(since: time, lastHeldAt: time)
             return
         }
-        let isHeldLongEnough = time.timeIntervalSince(start) >= config.scrollEntrySeconds
-        phase = isHeldLongEnough ? .scrolling(poseBrokenSince: nil) : .entering(since: start, lastHeldAt: time)
+        phase = time.timeIntervalSince(start) >= config.scrollEntrySeconds
+            ? .scrolling(VerticalScrollTracker(config: config), poseBrokenSince: nil)
+            : .entering(since: start, lastHeldAt: time)
     }
 
     private func poseMatch(in landmarks: HandLandmarks) -> PoseMatch {

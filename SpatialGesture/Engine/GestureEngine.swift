@@ -25,6 +25,7 @@ actor GestureEngine {
     private(set) var state: EngineState = .pausedByUser
 
     private let config: GestureConfig
+    private let scrollInjector: any ScrollInjecting
     private let statesContinuation: AsyncStream<EngineState>.Continuation
     private var handPresence: HandPresence = .absent
     private var scrollRecognizer: TwoFingerScrollRecognizer
@@ -34,8 +35,9 @@ actor GestureEngine {
     private var typingSuppressionEnd = Date.distantPast
     private var lastReadingTime: Date?
 
-    init(config: GestureConfig) {
+    init(config: GestureConfig, scrollInjector: any ScrollInjecting) {
         self.config = config
+        self.scrollInjector = scrollInjector
         scrollRecognizer = TwoFingerScrollRecognizer(config: config)
         (states, statesContinuation) = AsyncStream.makeStream(bufferingPolicy: .bufferingNewest(1))
     }
@@ -144,10 +146,14 @@ actor GestureEngine {
 
     private func updateScrolling(with readyHand: HandFrame?, at time: Date) {
         guard case .ready = handPresence else { return }
-        scrollRecognizer.update(with: readyHand, at: time)
+        let pixels = scrollRecognizer.update(with: readyHand, at: time)
         let newState: EngineState = scrollRecognizer.isScrolling ? .activeContinuous(.verticalScroll) : .armed
         if newState != state {
             publish(newState)
+        }
+        // Sent from here rather than through a stream, so nothing can scroll after a later keystroke or pause.
+        if pixels != 0 {
+            scrollInjector.scrollVertically(byPixels: pixels)
         }
     }
 

@@ -5,7 +5,7 @@ import Testing
 struct ScrollEngineTests {
     private static let scrolling = EngineState.activeContinuous(.verticalScroll)
 
-    private let engine = GestureEngine(config: GestureConfig())
+    private let engine = GestureEngine(config: GestureConfig(), scrollInjector: ScrollRecorder())
 
     @Test func startsAfterThePoseIsHeldFor150Milliseconds() async {
         await arm()

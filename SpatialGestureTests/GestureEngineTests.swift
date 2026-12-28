@@ -3,7 +3,7 @@ import simd
 import Testing
 
 struct GestureEngineTests {
-    private let engine = GestureEngine(config: GestureConfig())
+    private let engine = GestureEngine(config: GestureConfig(), scrollInjector: ScrollRecorder())
 
     @Test func startsPausedAndIgnoresHandsUntilEnabled() async {
         await showHand(from: 0, to: 1)
@@ -42,6 +42,7 @@ struct GestureEngineTests {
         for step in 0..<20 {
             await engine.handle(.handReading(.hand(HandFrame(
                 capturedAt: testStart.addingTimeInterval(Double(step) * 0.033),
+                trackedHandID: template.trackedHandID,
                 aspectRatio: template.aspectRatio,
                 frameLandmarks: template.frameLandmarks,
                 normalizedLandmarks: template.normalizedLandmarks,

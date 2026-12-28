@@ -9,7 +9,7 @@ struct SpatialGestureApp: App {
         let permissions = SystemPermissions()
         let handFrameSource = CameraCaptureSession(camera: BuiltInCamera.find(), config: config)
         let model = AppModel(
-            engine: GestureEngine(config: config),
+            engine: GestureEngine(config: config, scrollInjector: ScrollInjector()),
             handFrameSource: handFrameSource,
             capture: CaptureController(
                 config: config,

@@ -18,12 +18,19 @@ struct GestureConfig: Sendable {
     var scrollEntrySeconds: TimeInterval = 0.15
     /// How long the pose must stay broken to end scrolling, so a flickering landmark does not.
     var scrollExitSeconds: TimeInterval = 0.1
+    /// Wrist movement ignored before a scroll moves, in frame heights.
+    var scrollDeadzone = 0.008
+    /// Scroll speed. A Quartz scroll pixel is one point on screen.
+    var scrollPixelsPerFrameHeight = 3000.0
 
     /// A longer silence from the camera breaks continuity: the hand must arm again and the smoothing starts over.
     /// At 15 FPS, one dropped frame leaves 0.13 s.
     var maxReadingGapSeconds: TimeInterval = 0.2
 
     var minJointConfidence: Float = 0.3
+    /// In frame heights per second, 0.25 per frame at 30 FPS. A wrist that seems faster is another hand
+    /// or a bad detection. A fast flick reaches about 4.
+    var maxWristSpeed = 7.5
     var smoothing = OneEuroParameters(minCutoffHz: 1.5, beta: 6.0, derivativeCutoffHz: 1.0)
 
     var idleInferenceFramesPerSecond = 15.0

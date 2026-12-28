@@ -13,6 +13,8 @@ struct DetectedHand: Equatable, Sendable {
 /// One smoothed hand observation, carried in both coordinate spaces the app uses.
 struct HandFrame: Equatable, Sendable {
     let capturedAt: Date
+    /// Changes when the wrist jumps too far to be the same hand, so the distance is not movement.
+    let trackedHandID: Int
     /// Camera frame width divided by height.
     let aspectRatio: Double
     /// Frame space: mirrored, bottom-left origin, 1.0 = camera frame height on both axes.

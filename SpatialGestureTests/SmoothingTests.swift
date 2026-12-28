@@ -46,7 +46,7 @@ struct SmoothingTests {
         secondChirality: HandChirality,
         gapSeconds: TimeInterval
     ) throws {
-        var builder = HandFrameBuilder(filterParameters: parameters, maximumGapSeconds: 0.1)
+        var builder = HandFrameBuilder(filterParameters: parameters, maximumGapSeconds: 0.1, maxWristSpeed: 7.5)
         _ = builder.makeFrame(from: hand(.right, wristY: 0.2), aspectRatio: 1, capturedAt: testStart)
 
         let second = builder.makeFrame(
@@ -59,7 +59,7 @@ struct SmoothingTests {
     }
 
     @Test func builderSmoothsWristMovementOfTheSameHand() throws {
-        var builder = HandFrameBuilder(filterParameters: parameters, maximumGapSeconds: 0.1)
+        var builder = HandFrameBuilder(filterParameters: parameters, maximumGapSeconds: 0.1, maxWristSpeed: 7.5)
         _ = builder.makeFrame(from: hand(.right, wristY: 0.2), aspectRatio: 1, capturedAt: testStart)
 
         let second = builder.makeFrame(
@@ -80,7 +80,7 @@ struct SmoothingTests {
     }
 
     @Test func builderKeepsSmoothingThroughAnUnknownChirality() throws {
-        var builder = HandFrameBuilder(filterParameters: parameters, maximumGapSeconds: 0.1)
+        var builder = HandFrameBuilder(filterParameters: parameters, maximumGapSeconds: 0.1, maxWristSpeed: 7.5)
         for (index, chirality) in [HandChirality.right, .unknown].enumerated() {
             let time = testStart.addingTimeInterval(Double(index) * frameInterval)
             _ = builder.makeFrame(from: hand(chirality, wristY: 0.2), aspectRatio: 1, capturedAt: time)
@@ -96,7 +96,7 @@ struct SmoothingTests {
     }
 
     @Test func builderKeepsSmoothingAJointThatDropsOutForOneFrame() throws {
-        var builder = HandFrameBuilder(filterParameters: parameters, maximumGapSeconds: 0.1)
+        var builder = HandFrameBuilder(filterParameters: parameters, maximumGapSeconds: 0.1, maxWristSpeed: 7.5)
         for (index, indexTip) in [SIMD2(0.5, 0.5), nil].enumerated() {
             let time = testStart.addingTimeInterval(Double(index) * frameInterval)
             _ = builder.makeFrame(from: hand(.right, wristY: 0.2, indexTip: indexTip), aspectRatio: 1, capturedAt: time)
@@ -112,7 +112,7 @@ struct SmoothingTests {
     }
 
     @Test func builderReportsNoFrameWithoutAMiddleKnuckle() {
-        var builder = HandFrameBuilder(filterParameters: parameters, maximumGapSeconds: 0.1)
+        var builder = HandFrameBuilder(filterParameters: parameters, maximumGapSeconds: 0.1, maxWristSpeed: 7.5)
         var landmarks = HandLandmarks()
         landmarks[.wrist] = SIMD2(0.5, 0.5)
 

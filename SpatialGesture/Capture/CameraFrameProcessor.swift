@@ -26,7 +26,8 @@ final class CameraFrameProcessor: NSObject, AVCaptureVideoDataOutputSampleBuffer
         detector = HandPoseDetector(minJointConfidence: config.minJointConfidence)
         frameBuilder = HandFrameBuilder(
             filterParameters: config.smoothing,
-            maximumGapSeconds: config.maxReadingGapSeconds
+            maximumGapSeconds: config.maxReadingGapSeconds,
+            maxWristSpeed: config.maxWristSpeed
         )
         self.readings = readings
         self.errors = errors

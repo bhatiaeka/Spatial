@@ -1,5 +1,6 @@
 import Foundation
 import simd
+import Synchronization
 
 let testStart = Date(timeIntervalSinceReferenceDate: 0)
 let testAspectRatio = 16.0 / 9.0
@@ -16,7 +17,8 @@ func makeHandFrame(
     at secondsFromStart: TimeInterval,
     palmFraction: SIMD2<Double> = SIMD2(0.5, 0.6),
     handScale: Double = 0.2,
-    fingerRatios: FingerRatios = [:]
+    fingerRatios: FingerRatios = [:],
+    trackedHandID: Int = 0
 ) -> HandFrame {
     let middleMCP = SIMD2(palmFraction.x * testAspectRatio, palmFraction.y)
     var frameLandmarks = HandLandmarks()
@@ -24,6 +26,7 @@ func makeHandFrame(
     frameLandmarks[.wrist] = middleMCP - SIMD2(0, handScale)
     return HandFrame(
         capturedAt: testStart.addingTimeInterval(secondsFromStart),
+        trackedHandID: trackedHandID,
         aspectRatio: testAspectRatio,
         frameLandmarks: frameLandmarks,
         normalizedLandmarks: makeFingerLandmarks(fingerRatios),
@@ -47,4 +50,15 @@ func makeFingerLandmarks(_ fingerRatios: FingerRatios) -> HandLandmarks {
         landmarks[tip] = SIMD2(0, pipToWristDistance * ratio)
     }
     return landmarks
+}
+
+/// Records scrolls instead of sending them to macOS.
+final class ScrollRecorder: ScrollInjecting {
+    private let recordedPixels = Mutex<[Int32]>([])
+
+    var totalPixels: Int32 { recordedPixels.withLock { $0.reduce(0, +) } }
+
+    func scrollVertically(byPixels pixels: Int32) {
+        recordedPixels.withLock { $0.append(pixels) }
+    }
 }
