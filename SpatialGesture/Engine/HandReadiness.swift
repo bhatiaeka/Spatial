@@ -46,20 +46,29 @@ struct HandReadiness: Sendable {
     }
 
     func canArm(with frame: HandFrame) -> Bool {
-        guard let handSpace = frame.handSpace, let palm = frame.frameLandmarks[.middleMCP] else { return false }
-        return handSpace.wristToMiddleMCPDistance >= config.minActivationHandScale
-            && isInActiveZone(palm, aspectRatio: frame.aspectRatio)
+        isUpright(frame, in: config.activeZone)
+    }
+
+    /// The hand often sinks while zooming.
+    func canKeepZooming(with frame: HandFrame) -> Bool {
+        isUpright(frame, in: config.zoom.activeZone)
     }
 
     /// Less strict than arming: fingers tipped forward make the hand look small and often hide the palm.
     func canKeepScrolling(with frame: HandFrame) -> Bool {
         guard frame.frameLandmarks.isIndexFingerVisible else { return false }
         guard let palm = frame.frameLandmarks[.middleMCP] else { return true }
-        return isInActiveZone(palm, aspectRatio: frame.aspectRatio)
+        return isPalm(palm, in: config.activeZone, aspectRatio: frame.aspectRatio)
     }
 
-    /// The active zone is a fraction of the frame, so this undoes the aspect correction on x.
-    private func isInActiveZone(_ palm: SIMD2<Double>, aspectRatio: Double) -> Bool {
-        config.activeZone.contains(CGPoint(x: palm.x / aspectRatio, y: palm.y))
+    private func isUpright(_ frame: HandFrame, in zone: CGRect) -> Bool {
+        guard let handSpace = frame.handSpace, let palm = frame.frameLandmarks[.middleMCP] else { return false }
+        return handSpace.wristToMiddleMCPDistance >= config.minActivationHandScale
+            && isPalm(palm, in: zone, aspectRatio: frame.aspectRatio)
+    }
+
+    /// The zone is a fraction of the frame, so this undoes the aspect correction on x.
+    private func isPalm(_ palm: SIMD2<Double>, in zone: CGRect, aspectRatio: Double) -> Bool {
+        zone.contains(CGPoint(x: palm.x / aspectRatio, y: palm.y))
     }
 }

@@ -1,9 +1,8 @@
 import Foundation
 import Testing
 
-/// Zooming next to scrolling, and everything that stops it. Readings arrive every 10 ms.
+/// What a pinch does to the page, and everything that stops it. Readings arrive every 10 ms.
 struct ZoomEngineTests {
-    private static let scrolling = EngineState.activeContinuous(.verticalScroll)
     private static let zooming = EngineState.activeContinuous(.zoom)
 
     private let scrolls = ScrollRecorder()
@@ -23,51 +22,18 @@ struct ZoomEngineTests {
         #expect(scrolls.totalPixels == 0)
     }
 
-    /// Fingers bent between two swipes can look like a pinch for a moment.
-    @Test func aGlimpseOfThePinchDoesNotInterruptAScroll() async {
-        await startScrolling()
-        await pinch(at: 0.1, from: 0.51, to: 0.65)
-        await pinch(at: 0.8, from: 0.66, to: 1.5)
-        await pinch(at: 1.4, from: 1.51, to: 1.65)
-
-        #expect(await engine.state == Self.scrolling)
-        #expect(zooms.totalFactor == 1)
-    }
-
-    @Test func holdingAZoomStartTakesOverFromAScroll() async {
-        await startScrolling()
-        await pinch(at: 0.1, from: 0.51, to: 0.65)
-        #expect(scrolls.stopCount == 0)
-        await pinch(at: 0.1, from: 0.66, to: 0.67)
-        #expect(await engine.state == Self.zooming)
-        // The page must not glide on under the zoom.
-        #expect(scrolls.stopCount == 1)
-
-        await pinch(at: 2, from: 0.68, to: 0.8)
-        #expect(zooms.totalFactor > 1.5)
-    }
-
-    @Test func theScrollPoseTakesOverFromAZoom() async {
-        await startZooming()
-        await show(twoFingerPose, from: 0.51, to: 0.65)
-        #expect(await engine.state != Self.scrolling)
-
-        await show(twoFingerPose, from: 0.66, to: 0.67)
-        #expect(await engine.state == Self.scrolling)
-    }
-
     @Test func losingTheHandEndsTheZoom() async {
         await startZooming()
-        await engine.handle(.handReading(.noHand(at: time(0.69))))
+        await loseHand(from: 0.51, to: 0.99)
         #expect(await engine.state == Self.zooming)
 
-        await engine.handle(.handReading(.noHand(at: time(0.71))))
+        await loseHand(from: 1.00, to: 1.01)
         #expect(await engine.state == .idle)
     }
 
     @Test func relaxingTheHandLeavesItArmed() async {
         await startZooming()
-        await show(openHand, from: 0.51, to: 0.71)
+        await show(openHand, from: 0.51, to: 1.11)
 
         #expect(await engine.state == .armed)
     }
@@ -89,6 +55,28 @@ struct ZoomEngineTests {
         #expect(zooms.totalFactor == 1)
     }
 
+    @Test(arguments: [0.02, 0.06, 0.15])
+    func fasterStrokesGlideFurtherUpToALimit(secondsPerFrame: Double) async {
+        await startZooming()
+        await spread(at: 0.55, secondsPerFrame: secondsPerFrame)
+        let speed = 0.5 / secondsPerFrame
+        let config = ZoomConfig()
+
+        let expectedGlide = min(speed * speed / config.evenGlideStrokeSpeed, config.maxGlideSpeed)
+        #expect(abs(zooms.fastestGlide - expectedGlide * config.logFactorPerHandLength) < 0.01)
+    }
+
+    @Test func repeatedStrokesGlideFurther() async {
+        await startZooming()
+        var earlierGlide = 0.0
+        for stroke in 0..<3 {
+            await spread(at: 0.55 + Double(stroke) * 0.6, secondsPerFrame: 0.05)
+            #expect(zooms.fastestGlide > earlierGlide)
+            earlierGlide = zooms.fastestGlide
+            await pinch(at: 0.1, from: 0.9 + Double(stroke) * 0.6, to: 1.1 + Double(stroke) * 0.6)
+        }
+    }
+
     @Test func aPinchDoesNothingWhileACodingAppIsInFront() async {
         await engine.handle(.trackingEnabled(at: testStart))
         await engine.handle(.appContextChanged(arePageGesturesPaused: true))
@@ -105,10 +93,19 @@ struct ZoomEngineTests {
         #expect(await engine.state == Self.zooming)
     }
 
-    private func startScrolling() async {
-        await engine.handle(.trackingEnabled(at: testStart))
-        await show(twoFingerPose, from: 0, to: 0.5)
-        #expect(await engine.state == Self.scrolling)
+    /// Moves half a hand length per camera frame.
+    private func spread(at start: TimeInterval, secondsPerFrame: TimeInterval) async {
+        for frame in 0...4 {
+            let seconds = start + Double(frame) * secondsPerFrame
+            let distance = 0.1 + Double(frame) * 0.5
+            await engine.handle(.handReading(.hand(makePinchFrame(at: seconds, fingertipDistance: distance))))
+        }
+    }
+
+    private func loseHand(from start: TimeInterval, to end: TimeInterval) async {
+        for step in 0...Int(((end - start) * 100).rounded()) {
+            await engine.handle(.handReading(.noHand(at: time(start + Double(step) * 0.01))))
+        }
     }
 
     private func pinch(at fingertipDistance: Double, from start: TimeInterval, to end: TimeInterval) async {

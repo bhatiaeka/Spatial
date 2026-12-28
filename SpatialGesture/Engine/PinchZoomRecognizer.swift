@@ -3,38 +3,34 @@ import simd
 
 /// Decides when pinch zooming starts and ends, and how far to zoom in between.
 ///
-/// Zooming takes the thumb and index finger, with the other fingers curled. Where the two fingertips start
-/// decides the direction for as long as the pose lasts: touching zooms in, apart zooms out. Every zoom
-/// comes with a move back to the start, which must not zoom.
+/// Zooming takes the thumb and index finger, with the other fingers curled. It starts with the fingertips held
+/// together, to zoom in, or apart, to zoom out.
 struct PinchZoomRecognizer: Sendable {
-    private enum Direction: Double {
-        case zoomIn = 1
-        case zoomOut = -1
-    }
-
-    /// Reach is the distance between the fingertips in hand lengths, negated while zooming out, so it always
-    /// grows with the zoom.
-    private enum Stroke {
-        case zooming(furthestReach: Double)
-        case returning(lowestReach: Double)
-    }
-
     private struct Pinch {
         let fingertipDistance: Double
-        let isIndexFingerStraight: Bool
+        /// In frame heights, like the hand length.
+        let palmHeight: Double
+        let handLength: Double
+        let indexFinger: FingerExtension
+        /// A touch can look like this too, but only briefly.
+        let isFist: Bool
+        /// The middle finger opens along with the index finger, as on the way to the two-finger pose.
+        let isMiddleFingerOpening: Bool
     }
 
     private struct Session {
-        let direction: Direction
-        var stroke: Stroke
+        var strokes: PinchTracker
+        var pullDetector: ZoomOutPullDetector
         var poseLastSeenAt: Date
-        /// Set while the hand looks relaxed: the index finger is bent and the fingertips rest without touching.
+        /// Set while the hand looks relaxed: it makes a fist, or the index finger is bent and the fingertips rest
+        /// without touching.
         var relaxedRest: (since: Date, fingertipDistance: Double)?
+        var openHandSince: Date?
     }
 
     private enum Phase {
         case waiting
-        case entering(Direction, since: Date, lastHeldAt: Date, lowestReach: Double)
+        case entering(PinchTracker.Direction, since: Date, lastHeldAt: Date, startingDistance: Double)
         case zooming(Session)
     }
 
@@ -44,6 +40,8 @@ struct PinchZoomRecognizer: Sendable {
 
     private let config: GestureConfig
     private var phase: Phase = .waiting
+    /// Survives a reset, because the closing hand is easily lost for a moment.
+    private var lastApartBeforeArmed = Date.distantPast
 
     init(config: GestureConfig) {
         self.config = config
@@ -53,30 +51,58 @@ struct PinchZoomRecognizer: Sendable {
         phase = .waiting
     }
 
-    /// Returns the factor to zoom by, above 1 to enlarge. The pose may be held before the hand is armed, but
-    /// zooming only starts once it is.
-    mutating func update(with hand: HandFrame?, at time: Date, isArmed: Bool) -> Double {
-        let pinch = hand?.handSpace.flatMap { pinch(in: $0.landmarks) }
+    /// Returns how the page should zoom. The pose may be held before the hand is armed, but zooming only starts
+    /// once it is.
+    mutating func update(with hand: HandFrame?, at time: Date, isArmed: Bool) -> ZoomMovement {
+        let pinch = hand.flatMap { pinch(in: $0) }
         guard case .zooming(var session) = phase else {
             updateEntry(with: pinch, at: time, isArmed: isArmed)
-            return 1
+            return ZoomMovement()
         }
         if let pinch {
             session.poseLastSeenAt = time
             updateRelaxedRest(of: &session, with: pinch, at: time)
+        } else if hand == nil {
+            // A hand out of view may not have rested.
+            session.relaxedRest = nil
         }
+        session.openHandSince = isOpen(hand) ? session.openHandSince ?? time : nil
         guard !hasEnded(session, at: time) else {
             phase = .waiting
-            return 1
+            return ZoomMovement()
         }
-        var zoomedDistance = 0.0
-        // A hand that only relaxes must not zoom. Fingers about to touch look the same, so for them the page catches
-        // up at the touch.
-        if let pinch, session.relaxedRest == nil {
-            zoomedDistance = extend(&session.stroke, to: pinch.fingertipDistance * session.direction.rawValue)
+        var progress = PinchProgress()
+        if let pinch {
+            let pull = session.pullDetector.pull(
+                closingTo: pinch.fingertipDistance,
+                palmHeight: pinch.palmHeight,
+                handLength: pinch.handLength,
+                at: time
+            )
+            var strokes = session.strokes
+            let strokeProgress = strokes.progress(movingTo: pinch.fingertipDistance, endingPull: pull, at: time)
+            // A hand that relaxes or changes its pose after a touch opens too, and must not zoom in.
+            let isOpeningIgnored = session.relaxedRest != nil || pinch.isMiddleFingerOpening
+            if !isOpeningIgnored || strokeProgress.distance <= 0 {
+                session.strokes = strokes
+                progress = strokeProgress
+            }
         }
         phase = .zooming(session)
-        return pow(config.zoom.factorPerHandLength, zoomedDistance * session.direction.rawValue)
+        return zoomMovement(for: progress)
+    }
+
+    private func zoomMovement(for progress: PinchProgress) -> ZoomMovement {
+        let zoom = config.zoom
+        let glideSpeed = min(progress.speed * progress.speed / zoom.evenGlideStrokeSpeed, zoom.maxGlideSpeed)
+        let seriesGain = min(
+            1 + Double(progress.earlierStrokesInSeries) * zoom.glideGainPerStrokeInSeries,
+            zoom.maxGlideSeriesGain
+        )
+        return ZoomMovement(
+            logFactor: progress.distance * zoom.logFactorPerHandLength,
+            glideLogFactorPerSecond: glideSpeed * seriesGain * zoom.logFactorPerHandLength
+        )
     }
 
     private mutating func updateEntry(with pinch: Pinch?, at time: Date, isArmed: Bool) {
@@ -84,26 +110,51 @@ struct PinchZoomRecognizer: Sendable {
             phase = .waiting
             return
         }
-        let reach = pinch.fingertipDistance * direction.rawValue
+        if direction == .zoomOut, !isArmed {
+            lastApartBeforeArmed = time
+        }
         // Dropped camera frames could otherwise fill most of the hold without the pose being watched.
-        guard case .entering(direction, let start, let lastHeldAt, var lowestReach) = phase,
+        guard case .entering(direction, let start, let lastHeldAt, var startingDistance) = phase,
               time.timeIntervalSince(lastHeldAt) <= config.handLossToleranceSeconds else {
-            phase = .entering(direction, since: time, lastHeldAt: time, lowestReach: reach)
+            phase = .entering(direction, since: time, lastHeldAt: time, startingDistance: pinch.fingertipDistance)
             return
         }
-        lowestReach = min(lowestReach, reach)
-        guard isArmed, time.timeIntervalSince(start) >= config.zoom.entrySeconds else {
-            phase = .entering(direction, since: start, lastHeldAt: time, lowestReach: lowestReach)
+        // A stroke can begin during the hold, and counts from where it began.
+        startingDistance = switch direction {
+        case .zoomIn: min(startingDistance, pinch.fingertipDistance)
+        case .zoomOut: max(startingDistance, pinch.fingertipDistance)
+        }
+        let hasTouched = direction == .zoomOut || startingDistance <= config.zoom.maxClosestTouchDistance
+        let requiredSeconds = direction == .zoomIn && hasClosedEarly(before: start)
+            ? config.zoom.entrySecondsAfterEarlyClose
+            : config.zoom.entrySeconds
+        guard isArmed, hasTouched, time.timeIntervalSince(start) >= requiredSeconds else {
+            phase = .entering(direction, since: start, lastHeldAt: time, startingDistance: startingDistance)
             return
         }
+        lastApartBeforeArmed = .distantPast
         phase = .zooming(Session(
-            direction: direction,
-            stroke: .returning(lowestReach: lowestReach),
+            strokes: PinchTracker(
+                config: config.zoom,
+                direction: direction,
+                startingDistance: startingDistance,
+                at: time
+            ),
+            pullDetector: ZoomOutPullDetector(config: config.zoom),
             poseLastSeenAt: time
         ))
     }
 
-    private func startingDirection(of pinch: Pinch) -> Direction? {
+    /// A quick user closes the fingers to zoom out while the hand is still coming up.
+    private func hasClosedEarly(before touchStart: Date) -> Bool {
+        // Negative after the system clock was set back.
+        let secondsSinceApart = touchStart.timeIntervalSince(lastApartBeforeArmed)
+        return secondsSinceApart >= 0 && secondsSinceApart <= config.zoom.earlyCloseSeconds
+    }
+
+    private func startingDirection(of pinch: Pinch) -> PinchTracker.Direction? {
+        // A fist brings the fingertips together too.
+        guard pinch.indexFinger != .curled else { return nil }
         if pinch.fingertipDistance <= config.zoom.maxTouchingDistance { return .zoomIn }
         if pinch.fingertipDistance >= config.zoom.minApartDistance { return .zoomOut }
         return nil
@@ -111,7 +162,9 @@ struct PinchZoomRecognizer: Sendable {
 
     /// Fingers about to touch look like a relaxed hand, but they keep moving.
     private func updateRelaxedRest(of session: inout Session, with pinch: Pinch, at time: Date) {
-        guard !pinch.isIndexFingerStraight, pinch.fingertipDistance > config.zoom.maxTouchingDistance else {
+        let isBentAwayFromThumb = pinch.indexFinger != .extended
+            && pinch.fingertipDistance > config.zoom.maxTouchingDistance
+        guard isBentAwayFromThumb || pinch.isFist else {
             session.relaxedRest = nil
             return
         }
@@ -120,44 +173,48 @@ struct PinchZoomRecognizer: Sendable {
         session.relaxedRest = (time, pinch.fingertipDistance)
     }
 
+    /// An open hand cannot be mistaken for a pinch, so it ends the zoom sooner than any other pose.
     private func hasEnded(_ session: Session, at time: Date) -> Bool {
+        if let openHandSince = session.openHandSince,
+           time.timeIntervalSince(openHandSince) >= config.zoom.openHandSeconds { return true }
         if let relaxedRest = session.relaxedRest,
            time.timeIntervalSince(relaxedRest.since) >= config.zoom.relaxedRestSeconds { return true }
         return time.timeIntervalSince(session.poseLastSeenAt) >= config.zoom.exitSeconds
     }
 
-    /// Returns how far the fingers moved in the zoom's direction, in hand lengths. Only going further than
-    /// before counts, so an unsteady hand held still does not creep.
-    private func extend(_ stroke: inout Stroke, to reach: Double) -> Double {
-        switch stroke {
-        case .zooming(let furthestReach) where reach > furthestReach:
-            stroke = .zooming(furthestReach: reach)
-            return reach - furthestReach
-        case .zooming(let furthestReach) where furthestReach - reach >= config.zoom.turningDistance:
-            stroke = .returning(lowestReach: reach)
-        case .returning(let lowestReach) where reach < lowestReach:
-            stroke = .returning(lowestReach: reach)
-        case .returning(let lowestReach) where reach - lowestReach >= config.zoom.turningDistance:
-            stroke = .zooming(furthestReach: reach)
-            return reach - lowestReach
-        case .zooming, .returning:
-            break
+    private func isOpen(_ hand: HandFrame?) -> Bool {
+        guard let landmarks = hand?.handSpace?.landmarks else { return false }
+        return [Finger.middle, .ring, .little].allSatisfy {
+            landmarks.fingerExtension(of: $0, thresholds: config.fingerExtension) == .extended
         }
-        return 0
     }
 
-    /// `nil` without the zoom pose. The index finger bends to reach the thumb and is straight further away.
-    private func pinch(in landmarks: HandLandmarks) -> Pinch? {
+    /// `nil` without the zoom pose. The index finger bends to reach the thumb and is straight further away. Once
+    /// they touch, the thumb often hides its tip, which then seems curled.
+    private func pinch(in hand: HandFrame) -> Pinch? {
+        guard let handSpace = hand.handSpace, let palm = hand.frameLandmarks[.middleMCP] else { return nil }
+        let landmarks = handSpace.landmarks
         guard let thumbTip = landmarks[.thumbTip], let indexTip = landmarks[.indexTip] else { return nil }
         let areOtherFingersCurled = [Finger.middle, .ring, .little].allSatisfy {
             landmarks.fingerExtension(of: $0, thresholds: config.fingerExtension) == .curled
         }
         let fingertipDistance = simd_distance(thumbTip, indexTip)
         let indexFinger = landmarks.fingerExtension(of: .index, thresholds: config.zoom.indexExtension)
-        let canIndexFingerBend = fingertipDistance <= config.zoom.maxBentIndexDistance
-        guard areOtherFingersCurled, indexFinger == .extended || (indexFinger == .unclear && canIndexFingerBend) else {
-            return nil
-        }
-        return Pinch(fingertipDistance: fingertipDistance, isIndexFingerStraight: indexFinger == .extended)
+        let isNearThumb = fingertipDistance <= config.zoom.maxBentIndexDistance
+        guard areOtherFingersCurled, indexFinger == .extended || isNearThumb else { return nil }
+        return Pinch(
+            fingertipDistance: fingertipDistance,
+            palmHeight: palm.y,
+            handLength: handSpace.wristToMiddleMCPDistance,
+            indexFinger: indexFinger,
+            isFist: isCurled(.index, below: config.zoom.maxFistIndexRatio, in: landmarks),
+            isMiddleFingerOpening: isNearThumb
+                && !isCurled(.middle, below: config.zoom.maxCurledMiddleRatio, in: landmarks)
+        )
+    }
+
+    private func isCurled(_ finger: Finger, below ratio: Double, in landmarks: HandLandmarks) -> Bool {
+        let thresholds = FingerExtensionThresholds(extendedAboveRatio: ratio, curledBelowRatio: ratio)
+        return landmarks.fingerExtension(of: finger, thresholds: thresholds) == .curled
     }
 }

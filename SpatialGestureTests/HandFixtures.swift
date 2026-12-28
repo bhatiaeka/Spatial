@@ -9,9 +9,11 @@ let testAspectRatio = 16.0 / 9.0
 typealias FingerRatios = [Finger: Double]
 
 let twoFingerPose: FingerRatios = [.index: 1.3, .middle: 1.3, .ring: 0.8, .little: 0.8]
-let fist: FingerRatios = [.index: 0.8, .middle: 0.8, .ring: 0.8, .little: 0.8]
+let fist: FingerRatios = [.index: 0.65, .middle: 0.6, .ring: 0.6, .little: 0.6]
 /// The index finger bends when it touches the thumb.
 let touchingPinch: FingerRatios = [.index: 1.1, .middle: 0.8, .ring: 0.8, .little: 0.8]
+/// The thumb hides the index fingertip, which then looks curled.
+let hiddenTipPinch: FingerRatios = [.index: 0.8, .middle: 0.8, .ring: 0.8, .little: 0.8]
 let spreadPinch: FingerRatios = [.index: 1.4, .middle: 0.8, .ring: 0.8, .little: 0.8]
 let openHand: FingerRatios = [.index: 1.3, .middle: 1.3, .ring: 1.3, .little: 1.3]
 
@@ -99,9 +101,14 @@ final class ScrollRecorder: PageScrolling {
 
 /// A hand whose thumb and index fingertips are this far apart. The index finger bends below 0.8 hand lengths, as
 /// far as in the most bent real pinches.
-func makePinchFrame(at secondsFromStart: TimeInterval, fingertipDistance: Double) -> HandFrame {
+func makePinchFrame(
+    at secondsFromStart: TimeInterval,
+    fingertipDistance: Double,
+    palmHeight: Double = 0.6
+) -> HandFrame {
     makeHandFrame(
         at: secondsFromStart,
+        palmFraction: SIMD2(0.5, palmHeight),
         fingerRatios: fingertipDistance < 0.8 ? touchingPinch : spreadPinch,
         fingertipDistance: fingertipDistance
     )
@@ -109,14 +116,20 @@ func makePinchFrame(at secondsFromStart: TimeInterval, fingertipDistance: Double
 
 /// Records zooms instead of sending them.
 final class ZoomRecorder: PageZooming {
-    private let factor = Mutex(1.0)
+    private let movements = Mutex<[ZoomMovement]>([])
     private let recordedStops = Mutex(0)
 
-    var totalFactor: Double { factor.withLock { $0 } }
+    /// Without the glides.
+    var totalFactor: Double { exp(movements.withLock { $0.reduce(0) { $0 + $1.logFactor } }) }
+    var fastestGlide: Double { movements.withLock { $0.map(\.glideLogFactorPerSecond).max() ?? 0 } }
     var stopCount: Int { recordedStops.withLock { $0 } }
 
-    func zoom(by factor: Double) {
-        self.factor.withLock { $0 *= factor }
+    func follow(_ movement: ZoomMovement) {
+        movements.withLock { $0.append(movement) }
+    }
+
+    func forgetMovements() {
+        movements.withLock { $0 = [] }
     }
 
     func stop() {

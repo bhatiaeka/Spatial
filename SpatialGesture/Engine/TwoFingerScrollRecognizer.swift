@@ -39,9 +39,10 @@ struct TwoFingerScrollRecognizer: Sendable {
 
     /// Returns how the page should move. The pose may be held before the hand is armed, but scrolling only
     /// starts once it is.
-    mutating func update(with hand: HandFrame?, at time: Date, isArmed: Bool) -> PageMovement {
+    mutating func update(with hand: HandFrame?, at time: Date, isArmed: Bool, isZooming: Bool) -> PageMovement {
         guard case .scrolling(var session) = phase else {
-            updateEntry(with: hand, at: time, isArmed: isArmed)
+            let entrySeconds = isZooming ? config.scroll.entrySecondsWhileZooming : config.scroll.entrySeconds
+            updateEntry(with: hand, at: time, isArmed: isArmed, entrySeconds: entrySeconds)
             return PageMovement()
         }
         updatePose(of: &session, with: hand, at: time)
@@ -66,7 +67,12 @@ struct TwoFingerScrollRecognizer: Sendable {
         )
     }
 
-    private mutating func updateEntry(with hand: HandFrame?, at time: Date, isArmed: Bool) {
+    private mutating func updateEntry(
+        with hand: HandFrame?,
+        at time: Date,
+        isArmed: Bool,
+        entrySeconds: TimeInterval
+    ) {
         guard let hand, let handSpace = hand.handSpace, isScrollPose(hand) else {
             phase = .waiting
             return
@@ -77,7 +83,7 @@ struct TwoFingerScrollRecognizer: Sendable {
             phase = .entering(since: time, lastHeldAt: time)
             return
         }
-        guard isArmed, time.timeIntervalSince(start) >= config.scroll.entrySeconds else {
+        guard isArmed, time.timeIntervalSince(start) >= entrySeconds else {
             phase = .entering(since: start, lastHeldAt: time)
             return
         }

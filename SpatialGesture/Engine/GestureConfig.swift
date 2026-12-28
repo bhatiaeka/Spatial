@@ -35,6 +35,9 @@ struct GestureConfig: Sendable {
 struct ScrollConfig: Sendable {
     /// How long the two-finger pose must be held to start scrolling.
     var entrySeconds: TimeInterval = 0.15
+    /// The same while zooming, when the hand is already in use. In recordings the first swipe after a zoom came
+    /// 0.07 s after the pose.
+    var entrySecondsWhileZooming: TimeInterval = 0.06
     /// How long another pose must be seen to end scrolling. Fingers often stay bent between two swipes,
     /// for up to 0.67 s in recordings.
     var exitSeconds: TimeInterval = 0.7
@@ -96,25 +99,76 @@ struct ScrollConfig: Sendable {
 
 /// Pinch zooming, from the pose to the page. Fingertip distances are in hand lengths.
 struct ZoomConfig: Sendable {
-    /// In recordings the index finger reads at least 1.02 in a pinch, mostly 1.04 to 1.19 in a relaxed hand, and at
-    /// most 0.83 in a fist.
+    /// In recordings the index finger reads at least 1.02 in a pinch, unless the thumb hides its tip, mostly 1.04 to
+    /// 1.19 in a relaxed hand, and at most 0.83 in a fist.
     var indexExtension = FingerExtensionThresholds(extendedAboveRatio: 1.25, curledBelowRatio: 0.95)
+    /// While zooming, an index finger curled more than this makes a fist. A looser one looks like touching fingertips,
+    /// which looked like a fist for at most 0.37 s in recordings.
+    var maxFistIndexRatio = 0.75
+    /// Near the thumb, a middle finger less curled than this is opening into another pose. It read at most 0.88 while
+    /// the fingers spread to zoom in.
+    var maxCurledMiddleRatio = 0.9
     /// The index finger may be bent up to this distance. Further apart it read at least 1.34 in recordings.
     var maxBentIndexDistance = 0.8
-    /// Fingertips this close count as touching. Vision puts touching ones about 0.1 apart.
+    /// Fingertips this close count as touching. Vision puts touching ones about 0.1 apart, but loses track of hidden
+    /// ones.
     var maxTouchingDistance = 0.3
+    /// Fingertips must come this close at least once to start zooming in. Touching ones came within 0.13 in
+    /// recordings, and those of a fist that opened into the two-finger pose only within 0.19.
+    var maxClosestTouchDistance = 0.17
     /// Fingertips this far apart start zooming out. A full spread is about 2.
     var minApartDistance = 1.2
-    /// How long the starting position must be held.
-    var entrySeconds: TimeInterval = 0.15
-    /// How long the pose or the hand must be gone before a new start can choose the other direction.
-    var exitSeconds: TimeInterval = 0.2
-    /// How long a bent index finger must rest away from the thumb to count as a relaxed hand.
+    /// How long the starting position must be held. In recordings a touch right after a scroll lasted only 0.13 s,
+    /// while 0.1 s let bent fingers interrupt a scroll.
+    var entrySeconds: TimeInterval = 0.12
+    /// Fingers that were apart before the hand was armed, and touch within this time, closed to zoom out. In recordings
+    /// they touched twice, 0.1 and 0.5 s later.
+    var earlyCloseSeconds: TimeInterval = 1
+    /// How long they must then touch to zoom in after all. In recordings they touched for 0.2 s.
+    var entrySecondsAfterEarlyClose: TimeInterval = 0.35
+    /// Where the hand may go while zooming, as `GestureConfig.activeZone`. In recordings it sank as low as 0.2.
+    var activeZone = CGRect(x: 0.15, y: 0.18, width: 0.70, height: 0.82)
+    /// How long the pose or the hand must be gone to end zooming. Fast moves blur the fingertips, and in recordings
+    /// the user lowered the hand for 0.5 s to change the direction.
+    var exitSeconds: TimeInterval = 0.5
+    /// How long an open hand must be seen to end zooming, so the direction can change quickly. Between two strokes the
+    /// same way, the hand opened for up to 0.17 s in recordings, but then went back to the same start.
+    var openHandSeconds: TimeInterval = 0.15
+    /// How long the fingertips must rest for the next move to zoom whichever way it goes. In recordings, fingers
+    /// rested for up to 1.8 s before a move back that must not zoom.
+    var restSeconds: TimeInterval = 2.5
+    /// How long a fist, or a bent index finger away from the thumb, must rest to count as a relaxed hand.
     var relaxedRestSeconds: TimeInterval = 0.5
+    /// Fingers that close at this speed, in hand lengths per second, while the palm rises this far, in hand lengths,
+    /// pull to zoom out. In recordings the palm rose by 0.29 to 0.87 in most pulls, and by at most 0.24 in other moves
+    /// back this fast after zooming in.
+    var minPullSpeed = 13.0
+    var minPullRise = 0.28
+    /// How long before the fingers close the palm may start to rise.
+    var pullLeadSeconds: TimeInterval = 0.2
+    /// How long the palm may go on rising after the fingertips touch.
+    var pullEndSeconds: TimeInterval = 0.13
+    /// Longer than any pull.
+    var pullMemorySeconds: TimeInterval = 0.5
     /// Movement that starts a zoom or shows that the fingers turned around or no longer rest.
     var turningDistance = 0.15
-    /// One full spread about doubles the size.
-    var factorPerHandLength = 1.4
+    /// The natural logarithm of the factor. A slow full spread of 2 hand lengths about doubles the size.
+    var logFactorPerHandLength = 0.336
     /// Time for the page to catch up with the fingers, which hides the steps between camera frames.
     var followSeconds: TimeInterval = 0.1
+    /// Time for a glide to slow down to about a third of its speed.
+    var glideDecaySeconds: TimeInterval = 0.25
+    /// After a stroke this fast, in hand lengths per second, the zoom glides on at the fingers' speed. As with
+    /// scrolling, the glide's speed grows with the square of the stroke's.
+    var evenGlideStrokeSpeed = 12.0
+    /// In hand lengths per second, for a single stroke. A series can glide faster, by up to `maxGlideSeriesGain`.
+    var maxGlideSpeed = 6.0
+    /// Each stroke that follows another the same way within this time glides faster than the one before.
+    var strokeSeriesSeconds: TimeInterval = 1.0
+    var glideGainPerStrokeInSeries = 0.25
+    var maxGlideSeriesGain = 1.5
+    /// A glide slower than this is too slow to see.
+    var glideEndLogFactorPerSecond = 0.05
+    /// Strokes with a shorter rest of the page between them are one zoom for the app in front.
+    var secondsAtRestBeforeEnd: TimeInterval = 0.5
 }

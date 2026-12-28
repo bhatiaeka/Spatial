@@ -9,17 +9,17 @@ struct PinchZoomRecognizerTests {
     mutating func spreadingFromATouchZoomsInByTheDistanceAtAnySpeed(frames: Int) {
         fingers.hold(at: 0.1)
 
-        expect(fingers.move(to: 2.1, frames: frames), equals: pow(SimulatedPinch.factorPerHandLength, 2))
+        expect(fingers.move(to: 2.3, frames: frames), equals: pow(SimulatedPinch.factorPerHandLength, 2))
     }
 
     @Test(arguments: [2, 6, 40])
     mutating func closingFromApartZoomsOutByTheDistanceAtAnySpeed(frames: Int) {
-        fingers.hold(at: 2.1)
+        fingers.hold(at: 2.3)
 
         expect(fingers.move(to: 0.1, frames: frames), equals: pow(SimulatedPinch.factorPerHandLength, -2))
     }
 
-    @Test(arguments: [(0.1, 2.1), (2.1, 0.1)])
+    @Test(arguments: [(0.1, 2.3), (2.3, 0.1)])
     mutating func comingBackNeverZoomsAndTheNextStrokeDoesAgain(start: Double, end: Double) {
         fingers.hold(at: start)
         let first = fingers.move(to: end, frames: 6)
@@ -31,7 +31,7 @@ struct PinchZoomRecognizerTests {
 
     @Test mutating func theNextStrokeCountsFromWhereTheFingersTurnedAround() {
         fingers.hold(at: 0.1)
-        _ = fingers.move(to: 2.1, frames: 6)
+        _ = fingers.move(to: 2.3, frames: 6)
         #expect(fingers.move(to: 1.1, frames: 4) == 1)
 
         expect(fingers.move(to: 1.6, frames: 4), equals: pow(SimulatedPinch.factorPerHandLength, 0.5))
@@ -63,8 +63,8 @@ struct PinchZoomRecognizerTests {
         #expect(!fingers.isZooming)
     }
 
-    @Test(arguments: [0.1, 2.1])
-    mutating func aStartMustBeHeldFor150Milliseconds(distance: Double) {
+    @Test(arguments: [0.1, 2.3])
+    mutating func aStartMustBeHeld(distance: Double) {
         fingers.hold(at: distance, frames: 5)
         #expect(!fingers.isZooming)
 
@@ -81,7 +81,7 @@ struct PinchZoomRecognizerTests {
 
     /// Closing can begin before the start has been held long enough.
     @Test mutating func aStrokeThatBeginsDuringTheHoldCountsInFull() {
-        fingers.hold(at: 2.1, frames: 2)
+        fingers.hold(at: 2.3, frames: 2)
         let factor = fingers.move(to: 1.3, frames: 4) * fingers.move(to: 0.1, frames: 4)
 
         expect(factor, equals: pow(SimulatedPinch.factorPerHandLength, -2))
@@ -94,7 +94,7 @@ struct PinchZoomRecognizerTests {
         [.index: 1.4, .middle: 0.8, .ring: 0.8, .little: 1.3],
         [.index: 1.4, .middle: 0.8, .ring: 1.1, .little: 0.8],
         [.index: 1.4, .middle: 0.8, .ring: 0.8]
-    ] as [FingerRatios], [0.1, 2.1])
+    ] as [FingerRatios], [0.1, 2.3])
     mutating func otherAndUnclearPosesNeverStartAZoom(fingerRatios: FingerRatios, distance: Double) {
         fingers.show(fingerRatios, fingertipDistance: distance, frames: 30)
 
@@ -115,44 +115,85 @@ struct PinchZoomRecognizerTests {
 
     @Test(arguments: [
         (touchingPinch, 0.6, 16),
-        (touchingPinch, 1.5, 7),
-        (openHand, 1.5, 7),
-        (fist, 0.2, 7),
-        (nil, nil, 7)
+        (touchingPinch, 1.5, 19),
+        (fist, 0.2, 16),
+        ([.index: 1.4, .middle: 0.8, .ring: 0.8, .little: 1.1], 1.5, 19),
+        (openHand, 1.5, 6),
+        (nil, nil, 19)
     ] as [(FingerRatios?, Double?, Int)])
     mutating func relaxingTheHandLetsTheDirectionChange(relaxedHand: FingerRatios?, distance: Double?, frames: Int) {
         fingers.hold(at: 0.1)
-        _ = fingers.move(to: 2.1, frames: 6)
+        _ = fingers.move(to: 2.3, frames: 6)
         fingers.show(relaxedHand, fingertipDistance: distance, frames: frames)
         #expect(!fingers.isZooming)
 
-        fingers.hold(at: 2.1)
+        fingers.hold(at: 2.3)
         expect(fingers.move(to: 0.1, frames: 6), equals: pow(SimulatedPinch.factorPerHandLength, -2))
     }
 
-    @Test(arguments: [0.1, 2.1])
-    mutating func relaxingTheHandRightAfterTheStartDoesNotZoom(start: Double) {
-        fingers.hold(at: start)
+    @Test mutating func openingTheHandAfterZoomingOutLetsTheNextTouchZoomIn() {
+        fingers.hold(at: 2.3)
+        _ = fingers.move(to: 0.1, frames: 6)
+        fingers.show(openHand, fingertipDistance: 1.3, frames: 6)
+
+        fingers.hold(at: 0.1)
+        expect(fingers.move(to: 2.3, frames: 6), equals: pow(SimulatedPinch.factorPerHandLength, 2))
+    }
+
+    @Test mutating func relaxingTheHandRightAfterATouchDoesNotZoom() {
+        fingers.hold(at: 0.1)
         fingers.show(touchingPinch, fingertipDistance: 0.6, frames: 16)
 
         #expect(!fingers.isZooming)
     }
 
+    /// Between two strokes the hand can sink out of view while the fingers are still coming back.
+    @Test(arguments: [0.5, 0.1])
+    mutating func aHandOutOfViewIsNotARelaxedHand(returnDistance: Double) {
+        fingers.hold(at: 0.1)
+        let first = fingers.move(to: 2.3, frames: 6)
+        #expect(fingers.move(to: 0.6, frames: 4) == 1)
+        fingers.show(nil, frames: 15)
+        #expect(fingers.hold(at: returnDistance, frames: 2) == 1)
+        #expect(fingers.hold(at: 0.1, frames: 2) == 1)
+
+        expect(fingers.move(to: 2.3, frames: 6), equals: first)
+    }
+
+    /// The thumb can hide the index finger so far that it looks like a fist.
+    @Test mutating func aTouchThatLooksLikeAFistKeepsTheDirection() {
+        fingers.hold(at: 0.1)
+        let first = fingers.move(to: 2.3, frames: 6)
+        fingers.show(fist, fingertipDistance: 0.1, frames: 11)
+        fingers.show(nil, frames: 15)
+
+        expect(fingers.hold(at: 0.1, frames: 1) * fingers.move(to: 2.3, frames: 6), equals: first)
+    }
+
     /// Fingers about to touch are as bent as in a relaxed hand.
     @Test(arguments: [0.35, 0.5, 0.7])
     mutating func aPauseJustBeforeTouchingKeepsTheDirection(pauseDistance: Double) {
-        fingers.hold(at: 2.1)
+        fingers.hold(at: 2.3)
         let closing = fingers.move(to: pauseDistance, frames: 5)
             * fingers.hold(at: pauseDistance, frames: 12)
             * fingers.move(to: 0.1, frames: 3)
         expect(closing, equals: pow(SimulatedPinch.factorPerHandLength, -2))
-        fingers.hold(at: 0.1)
 
-        #expect(fingers.move(to: 2.1, frames: 6) == 1)
+        #expect(fingers.move(to: 2.3, frames: 6) == 1)
+    }
+
+    /// A hidden fingertip also looks further away than it is.
+    @Test mutating func aHiddenFingertipDoesNotHoldTheZoomBack() {
+        fingers.hold(at: 2.3)
+        let closing = fingers.move(to: 0.9, frames: 3) * fingers.closeWithHiddenTip(at: 0.4)
+        expect(closing, equals: pow(SimulatedPinch.factorPerHandLength, -1.9))
+        fingers.show(hiddenTipPinch, fingertipDistance: 0.45, frames: 3)
+
+        expect(fingers.move(to: 0.1, frames: 1), equals: pow(SimulatedPinch.factorPerHandLength, -0.1))
     }
 
     @Test mutating func aVerySlowPinchIsNotARelaxedHand() {
-        fingers.hold(at: 2.1)
+        fingers.hold(at: 2.3)
 
         expect(fingers.move(to: 0.1, frames: 150), equals: pow(SimulatedPinch.factorPerHandLength, -2))
     }
@@ -164,7 +205,7 @@ struct PinchZoomRecognizerTests {
         fingers.show(nil, frames: 1)
         #expect(fingers.isZooming)
 
-        expect(before * fingers.move(to: 2.1, frames: 3), equals: pow(SimulatedPinch.factorPerHandLength, 2))
+        expect(before * fingers.move(to: 2.3, frames: 3), equals: pow(SimulatedPinch.factorPerHandLength, 2))
     }
 
     @Test mutating func aZoomStartsOnlyOnceTheHandIsArmed() {
@@ -182,8 +223,8 @@ struct PinchZoomRecognizerTests {
     }
 }
 
-/// Moves two fingertips in front of a recognizer. It sets the limits the tests depend on, so tuning the app does
-/// not change them.
+/// Moves two fingertips in front of a recognizer. Strokes are measured from where the fingertips stop touching. The
+/// limits that the tests depend on are set here, so tuning the app does not change them.
 private struct SimulatedPinch {
     static let factorPerHandLength = 1.5
 
@@ -195,14 +236,20 @@ private struct SimulatedPinch {
 
     init() {
         var config = GestureConfig()
+        config.zoom.indexExtension = FingerExtensionThresholds(extendedAboveRatio: 1.25, curledBelowRatio: 0.95)
+        config.zoom.maxFistIndexRatio = 0.75
+        config.zoom.maxCurledMiddleRatio = 0.9
         config.zoom.maxTouchingDistance = 0.3
+        config.zoom.maxClosestTouchDistance = 0.17
         config.zoom.minApartDistance = 1.2
         config.zoom.entrySeconds = 0.15
-        config.zoom.exitSeconds = 0.2
+        config.zoom.exitSeconds = 0.6
+        config.zoom.openHandSeconds = 0.15
         config.zoom.relaxedRestSeconds = 0.5
         config.zoom.maxBentIndexDistance = 0.8
         config.zoom.turningDistance = 0.15
-        config.zoom.factorPerHandLength = Self.factorPerHandLength
+        config.zoom.restSeconds = 2.5
+        config.zoom.logFactorPerHandLength = log(Self.factorPerHandLength)
         recognizer = PinchZoomRecognizer(config: config)
     }
 
@@ -232,10 +279,15 @@ private struct SimulatedPinch {
         }
     }
 
+    mutating func closeWithHiddenTip(at distance: Double) -> Double {
+        update(with: makeHandFrame(at: seconds, fingerRatios: hiddenTipPinch, fingertipDistance: distance))
+    }
+
     private var seconds: TimeInterval { Double(frameCount) / 30 }
 
     private mutating func update(with frame: HandFrame?) -> Double {
         defer { frameCount += 1 }
-        return recognizer.update(with: frame, at: testStart.addingTimeInterval(seconds), isArmed: isArmed)
+        let movement = recognizer.update(with: frame, at: testStart.addingTimeInterval(seconds), isArmed: isArmed)
+        return exp(movement.logFactor)
     }
 }

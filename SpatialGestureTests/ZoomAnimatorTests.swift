@@ -15,7 +15,7 @@ struct ZoomAnimatorTests {
     @Test func everyZoomBeginsChangesAndEndsOnce() async throws {
         for factor in [2.0, 0.5] {
             let earlierPhaseCount = injector.phases.count
-            animator.zoom(by: factor)
+            animator.follow(ZoomMovement(logFactor: log(factor)))
             while injector.phases.count == earlierPhaseCount || injector.phases.last != .ended {
                 try await Task.sleep(for: .milliseconds(5))
             }
@@ -27,8 +27,24 @@ struct ZoomAnimatorTests {
         #expect(abs(injector.totalFactor - 1) < 0.001)
     }
 
+    @Test func aStrokeSoonAfterAnotherContinuesTheSameZoom() async throws {
+        animator.follow(ZoomMovement(logFactor: log(2)))
+        while abs(injector.totalFactor - 2) > 0.001 {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        try await Task.sleep(for: .milliseconds(100))
+        animator.follow(ZoomMovement(logFactor: -log(2)))
+        while injector.phases.last != .ended {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+
+        #expect(abs(injector.totalFactor - 1) < 0.001)
+        #expect(injector.phases.count { $0 == .began } == 1)
+        #expect(injector.phases.count { $0 == .ended } == 1)
+    }
+
     @Test func stoppingEndsTheZoomAtOnce() async throws {
-        animator.zoom(by: 2)
+        animator.follow(ZoomMovement(logFactor: log(2), glideLogFactorPerSecond: 2))
         while injector.totalFactor == 1 {
             try await Task.sleep(for: .milliseconds(2))
         }

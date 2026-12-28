@@ -72,7 +72,7 @@ struct FingerSwipeTracker: Sendable {
     }
 
     mutating func swipeProgress(movingTo position: FingerPosition) -> SwipeProgress {
-        recentPositions = (recentPositions + [position]).suffix(3)
+        recentPositions = (recentPositions + [position]).suffix(RecentSpeed.sampleCount)
         // The pose is made with the fingers up, so the first move is down.
         var move = self.move ?? Move(.down, from: position)
         var progress = extend(&move, to: position)
@@ -179,15 +179,8 @@ struct FingerSwipeTracker: Sendable {
         quickMovesInARow >= config.minQuickMovesInARow && move.duration <= config.maxQuickMoveSeconds
     }
 
-    /// Measured over two camera frames.
     private func recentSpeed(in direction: Direction) -> Double {
-        guard recentPositions.count == 3 else { return 0 }
-        let steps = zip(recentPositions, recentPositions.dropFirst()).map { start, end in
-            (end.tipHeight - start.tipHeight) * direction.rawValue
-        }
-        let elapsedSeconds = recentPositions[2].time.timeIntervalSince(recentPositions[0].time)
-        guard elapsedSeconds > 0, steps.allSatisfy({ $0 > 0 }) else { return 0 }
-        return steps.reduce(0, +) / elapsedSeconds
+        RecentSpeed.measure(recentPositions.map { ($0.time, $0.tipHeight) }, towards: direction.rawValue)
     }
 
     private func isLedByFingertip(from start: FingerPosition, to end: FingerPosition) -> Bool {

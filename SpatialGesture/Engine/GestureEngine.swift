@@ -155,16 +155,24 @@ actor GestureEngine {
         // Both poses can linger, so the gesture that starts last ends the other. The fingers never hold a zoom's
         // start between two swipes in recordings.
         let wasScrolling = scrollRecognizer.isScrolling
-        let movement = scrollRecognizer.update(with: usableHand, at: time, isArmed: handReadiness.isReady)
+        let movement = scrollRecognizer.update(
+            with: scrollingHand(from: usableHand),
+            at: time,
+            isArmed: handReadiness.isReady,
+            isZooming: zoomRecognizer.isZooming
+        )
         if movement.pixels != 0 {
             pageScroller.follow(movement)
         }
         if scrollRecognizer.isScrolling, !wasScrolling {
             zoomRecognizer.reset()
+            pageZoomer.stop()
         }
-        let zoomFactor = zoomRecognizer.update(with: usableHand, at: time, isArmed: handReadiness.isReady)
-        if zoomFactor != 1 {
-            pageZoomer.zoom(by: zoomFactor)
+        let zoomMovement = zoomRecognizer.update(with: usableHand, at: time, isArmed: handReadiness.isReady)
+        if zoomMovement.logFactor != 0 {
+            // A scroll that has ended can still glide. A hand that only closes after a swipe must not cut that short.
+            pageScroller.stop()
+            pageZoomer.follow(zoomMovement)
         }
         if zoomRecognizer.isZooming, scrollRecognizer.isScrolling {
             scrollRecognizer.reset()
@@ -195,12 +203,22 @@ actor GestureEngine {
         return elapsedSeconds < 0 || elapsedSeconds > config.maxReadingGapSeconds
     }
 
+    /// A hand that sank while zooming is too low to scroll.
+    private func scrollingHand(from usableHand: HandFrame?) -> HandFrame? {
+        guard let usableHand, scrollRecognizer.isScrolling || handReadiness.canArm(with: usableHand) else { return nil }
+        return usableHand
+    }
+
     /// The hand in the reading, if it may act in the current state.
     private func usableHand(in reading: HandReading) -> HandFrame? {
         guard case .hand(let frame) = reading else { return nil }
-        let isUsable = scrollRecognizer.isScrolling
-            ? handReadiness.canKeepScrolling(with: frame)
-            : handReadiness.canArm(with: frame)
+        let isUsable = if scrollRecognizer.isScrolling {
+            handReadiness.canKeepScrolling(with: frame)
+        } else if zoomRecognizer.isZooming {
+            handReadiness.canKeepZooming(with: frame)
+        } else {
+            handReadiness.canArm(with: frame)
+        }
         return isUsable ? frame : nil
     }
 }
