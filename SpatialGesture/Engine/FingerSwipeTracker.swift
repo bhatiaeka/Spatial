@@ -53,7 +53,7 @@ struct FingerSwipeTracker: Sendable {
         var travel: Double { (furthest.tipHeight - start.tipHeight) * direction.rawValue }
     }
 
-    private let config: GestureConfig
+    private let config: ScrollConfig
     /// Positive while the user seems to be reading on with flicks up, negative while going back with drops.
     /// `nil` until a move has shown it.
     private var readingLean: Double?
@@ -65,7 +65,7 @@ struct FingerSwipeTracker: Sendable {
     private var recentPositions: [FingerPosition] = []
     private var move: Move?
 
-    init(config: GestureConfig) {
+    init(config: ScrollConfig) {
         self.config = config
         latestUpSpeed = config.typicalSwipeSpeed
         latestDownSpeed = config.typicalSwipeSpeed

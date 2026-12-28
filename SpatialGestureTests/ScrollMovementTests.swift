@@ -135,7 +135,7 @@ struct ScrollMovementTests {
         time = await moveFingertip(from: 1, to: -1.2, frames: 14, startingAt: time, palmRise: 0)
         _ = await moveFingertip(from: -1.2, to: 1, frames: 2, startingAt: time)
 
-        #expect(recorder.fastestGlide == GestureConfig().maxGlidePixelsPerSecond)
+        #expect(recorder.fastestGlide == GestureConfig().scroll.maxGlidePixelsPerSecond)
     }
 
     @Test func repeatedQuickFlicksGlideFasterUpToALimit() async {

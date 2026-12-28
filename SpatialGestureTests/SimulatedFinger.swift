@@ -15,7 +15,7 @@ struct SimulatedFinger {
     private(set) var earlierSwipesInSeries = 0
 
     init() {
-        var config = GestureConfig()
+        var config = ScrollConfig()
         config.typicalSwipeSpeed = 10
         config.minComparedSpeed = 4
         config.minComparedTravel = 0.5

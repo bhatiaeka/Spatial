@@ -10,19 +10,37 @@ struct GestureConfig: Sendable {
     /// Minimum `wristToMiddleMCPDistance`, in frame heights.
     var minActivationHandScale = 0.14
     var activationDwellSeconds: TimeInterval = 0.2
-    /// How long `.armed` survives without a ready hand, so a flickering detection does not drop it.
+    /// How long `.armed` survives without a usable hand, so a flickering detection does not drop it.
     var handLossToleranceSeconds: TimeInterval = 0.1
 
     var fingerExtension = FingerExtensionThresholds(extendedAboveRatio: 1.15, curledBelowRatio: 1.05)
+    var scroll = ScrollConfig()
+
+    /// A longer silence from the camera breaks continuity: the hand must arm again and the smoothing starts over.
+    /// At 15 FPS, one dropped frame leaves 0.13 s.
+    var maxReadingGapSeconds: TimeInterval = 0.2
+    /// A frame that seems older than this when it is handled means the system clock was set back. Recorded
+    /// frames took at most 0.19 s.
+    var maxReadingDelaySeconds: TimeInterval = 1.0
+
+    var minJointConfidence: Float = 0.3
+    var smoothing = OneEuroParameters(minCutoffHz: 1.5, beta: 6.0, derivativeCutoffHz: 1.0)
+
+    var idleInferenceFramesPerSecond = 15.0
+    var activeInferenceFramesPerSecond = 30.0
+}
+
+/// Two-finger scrolling, from the pose to the glide.
+struct ScrollConfig: Sendable {
     /// How long the two-finger pose must be held to start scrolling.
-    var scrollEntrySeconds: TimeInterval = 0.15
+    var entrySeconds: TimeInterval = 0.15
     /// How long another pose must be seen to end scrolling. Fingers often stay bent between two swipes,
     /// for up to 0.67 s in recordings.
-    var scrollExitSeconds: TimeInterval = 0.7
+    var exitSeconds: TimeInterval = 0.7
     /// How long scrolling survives without a visible index finger. Fast swipes blur it for up to 0.3 s.
-    var scrollHandLossToleranceSeconds: TimeInterval = 0.35
+    var handLossToleranceSeconds: TimeInterval = 0.35
     /// How long scrolling goes on without seeing the pose, which is hidden while the fingers tip forward.
-    var scrollPoseMemorySeconds: TimeInterval = 2.5
+    var poseMemorySeconds: TimeInterval = 2.5
     /// A hand that looks smaller than this fraction of its largest size is tipped forward.
     var uprightHandScaleFraction = 0.85
     /// A fingertip this close to the top of the frame, in frame heights, may hide one that is higher.
@@ -58,9 +76,9 @@ struct GestureConfig: Sendable {
     var maxKnuckleTravelFraction = 0.5
 
     /// A Quartz scroll pixel is one point on screen.
-    var scrollPixelsPerHandLength = 110.0
+    var pixelsPerHandLength = 110.0
     /// Time for the page to catch up with the finger, which hides the steps between camera frames.
-    var scrollFollowSeconds: TimeInterval = 0.1
+    var followSeconds: TimeInterval = 0.1
     /// Time for a glide to slow down to about a third of its speed.
     var glideDecaySeconds: TimeInterval = 0.25
     /// After a swipe this fast, in hand lengths per second, the page glides on at the finger's speed. The
@@ -73,17 +91,4 @@ struct GestureConfig: Sendable {
     var glideGainPerSwipeInSeries = 0.35
     var maxGlideSeriesGain = 2.5
     var glideEndPixelsPerSecond = 60.0
-
-    /// A longer silence from the camera breaks continuity: the hand must arm again and the smoothing starts over.
-    /// At 15 FPS, one dropped frame leaves 0.13 s.
-    var maxReadingGapSeconds: TimeInterval = 0.2
-    /// A frame that seems older than this when it is handled means the system clock was set back. Recorded
-    /// frames took at most 0.19 s.
-    var maxReadingDelaySeconds: TimeInterval = 1.0
-
-    var minJointConfidence: Float = 0.3
-    var smoothing = OneEuroParameters(minCutoffHz: 1.5, beta: 6.0, derivativeCutoffHz: 1.0)
-
-    var idleInferenceFramesPerSecond = 15.0
-    var activeInferenceFramesPerSecond = 30.0
 }

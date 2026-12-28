@@ -17,9 +17,9 @@ struct ScrollMotion: Sendable {
     private var unsentPixels = 0.0
 
     init(config: GestureConfig) {
-        followSpring = Spring(duration: config.scrollFollowSeconds, bounce: 0)
-        glideDecaySeconds = config.glideDecaySeconds
-        endPixelsPerSecond = config.glideEndPixelsPerSecond
+        followSpring = Spring(duration: config.scroll.followSeconds, bounce: 0)
+        glideDecaySeconds = config.scroll.glideDecaySeconds
+        endPixelsPerSecond = config.scroll.glideEndPixelsPerSecond
     }
 
     mutating func stop() {

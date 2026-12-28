@@ -56,13 +56,13 @@ struct TwoFingerScrollRecognizer: Sendable {
     }
 
     private func pageMovement(for progress: SwipeProgress) -> PageMovement {
-        let fingerPixelsPerSecond = progress.speed * config.scrollPixelsPerHandLength
-        let glidePixelsPerSecond = fingerPixelsPerSecond * progress.speed / config.evenGlideSwipeSpeed
-        let seriesGain = 1 + Double(progress.earlierSwipesInSeries) * config.glideGainPerSwipeInSeries
+        let fingerPixelsPerSecond = progress.speed * config.scroll.pixelsPerHandLength
+        let glidePixelsPerSecond = fingerPixelsPerSecond * progress.speed / config.scroll.evenGlideSwipeSpeed
+        let seriesGain = 1 + Double(progress.earlierSwipesInSeries) * config.scroll.glideGainPerSwipeInSeries
         return PageMovement(
-            pixels: progress.distance * config.scrollPixelsPerHandLength,
-            glidePixelsPerSecond: min(glidePixelsPerSecond, config.maxGlidePixelsPerSecond)
-                * min(seriesGain, config.maxGlideSeriesGain)
+            pixels: progress.distance * config.scroll.pixelsPerHandLength,
+            glidePixelsPerSecond: min(glidePixelsPerSecond, config.scroll.maxGlidePixelsPerSecond)
+                * min(seriesGain, config.scroll.maxGlideSeriesGain)
         )
     }
 
@@ -77,14 +77,14 @@ struct TwoFingerScrollRecognizer: Sendable {
             phase = .entering(since: time, lastHeldAt: time)
             return
         }
-        guard isArmed, time.timeIntervalSince(start) >= config.scrollEntrySeconds else {
+        guard isArmed, time.timeIntervalSince(start) >= config.scroll.entrySeconds else {
             phase = .entering(since: start, lastHeldAt: time)
             return
         }
         phase = .scrolling(Session(
             handScale: handSpace.wristToMiddleMCPDistance,
             poseLastSeenAt: time,
-            swipes: FingerSwipeTracker(config: config)
+            swipes: FingerSwipeTracker(config: config.scroll)
         ))
     }
 
@@ -106,7 +106,7 @@ struct TwoFingerScrollRecognizer: Sendable {
     }
 
     private func isUpright(_ handSpace: HandSpace, in session: Session) -> Bool {
-        handSpace.wristToMiddleMCPDistance >= session.handScale * config.uprightHandScaleFraction
+        handSpace.wristToMiddleMCPDistance >= session.handScale * config.scroll.uprightHandScaleFraction
     }
 
     private func isOtherPose(_ landmarks: HandLandmarks) -> Bool {
@@ -117,8 +117,8 @@ struct TwoFingerScrollRecognizer: Sendable {
 
     private func hasEnded(_ session: Session, at time: Date) -> Bool {
         if let otherPoseSince = session.otherPoseSince,
-           time.timeIntervalSince(otherPoseSince) >= config.scrollExitSeconds { return true }
-        return time.timeIntervalSince(session.poseLastSeenAt) > config.scrollPoseMemorySeconds
+           time.timeIntervalSince(otherPoseSince) >= config.scroll.exitSeconds { return true }
+        return time.timeIntervalSince(session.poseLastSeenAt) > config.scroll.poseMemorySeconds
     }
 
     private func isScrollPose(_ hand: HandFrame) -> Bool {
@@ -136,7 +136,7 @@ struct TwoFingerScrollRecognizer: Sendable {
     /// The middle fingertip is the first to leave the frame when the hand is held high.
     private func isCutOffByFrameTop(_ hand: HandFrame) -> Bool {
         guard let indexTip = hand.frameLandmarks[.indexTip] else { return false }
-        return indexTip.y >= 1 - config.frameTopMargin
+        return indexTip.y >= 1 - config.scroll.frameTopMargin
     }
 
     private func fingerExtension(of finger: Finger, in landmarks: HandLandmarks) -> FingerExtension {
