@@ -6,6 +6,7 @@ extension EngineState {
         case .suppressedByTyping: "Typing Paused"
         case .idle: "Idle"
         case .armed: "Armed"
+        case .activeContinuous(.verticalScroll): "Scrolling"
         }
     }
 
@@ -14,7 +15,7 @@ extension EngineState {
         case .pausedByUser: "hand.raised.slash"
         case .interrupted: "video.slash"
         case .suppressedByTyping: "keyboard"
-        case .idle, .armed: "hand.raised.fill"
+        case .idle, .armed, .activeContinuous: "hand.raised.fill"
         }
     }
 }

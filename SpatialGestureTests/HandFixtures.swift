@@ -4,12 +4,19 @@ import simd
 let testStart = Date(timeIntervalSinceReferenceDate: 0)
 let testAspectRatio = 16.0 / 9.0
 
+/// Tip-to-wrist distance divided by PIP-to-wrist distance, per finger.
+typealias FingerRatios = [Finger: Double]
+
+let twoFingerPose: FingerRatios = [.index: 1.3, .middle: 1.3, .ring: 0.8, .little: 0.8]
+let openHand: FingerRatios = [.index: 1.3, .middle: 1.3, .ring: 1.3, .little: 1.3]
+
 /// A hand frame with only the joints the engine reads. `palmFraction` is the middle knuckle's
-/// position as a fraction of the mirrored camera frame.
+/// position as a fraction of the mirrored camera frame. Fingers without a ratio are undetected.
 func makeHandFrame(
     at secondsFromStart: TimeInterval,
     palmFraction: SIMD2<Double> = SIMD2(0.5, 0.6),
-    handScale: Double = 0.2
+    handScale: Double = 0.2,
+    fingerRatios: FingerRatios = [:]
 ) -> HandFrame {
     let middleMCP = SIMD2(palmFraction.x * testAspectRatio, palmFraction.y)
     var frameLandmarks = HandLandmarks()
@@ -19,7 +26,25 @@ func makeHandFrame(
         capturedAt: testStart.addingTimeInterval(secondsFromStart),
         aspectRatio: testAspectRatio,
         frameLandmarks: frameLandmarks,
-        normalizedLandmarks: HandLandmarks(),
+        normalizedLandmarks: makeFingerLandmarks(fingerRatios),
         wristToMiddleMCPDistance: handScale
     )
+}
+
+/// Hand-space landmarks with every detected finger pointing straight up from the wrist.
+func makeFingerLandmarks(_ fingerRatios: FingerRatios) -> HandLandmarks {
+    let pipToWristDistance = 1.4
+    var landmarks = HandLandmarks()
+    landmarks[.wrist] = .zero
+    for (finger, ratio) in fingerRatios {
+        let (pip, tip): (HandJoint, HandJoint) = switch finger {
+        case .index: (.indexPIP, .indexTip)
+        case .middle: (.middlePIP, .middleTip)
+        case .ring: (.ringPIP, .ringTip)
+        case .little: (.littlePIP, .littleTip)
+        }
+        landmarks[pip] = SIMD2(0, pipToWristDistance)
+        landmarks[tip] = SIMD2(0, pipToWristDistance * ratio)
+    }
+    return landmarks
 }

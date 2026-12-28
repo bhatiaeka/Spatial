@@ -44,6 +44,7 @@ private extension EngineState {
         switch self {
         case .pausedByUser, .interrupted, .idle: Color(white: 0.55)
         case .armed: Color(red: 0.45, green: 0.95, blue: 1.0)
+        case .activeContinuous: Color(red: 0.3, green: 1.0, blue: 0.4)
         case .suppressedByTyping: Color(red: 0.85, green: 0.62, blue: 0.25)
         }
     }

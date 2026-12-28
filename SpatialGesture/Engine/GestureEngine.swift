@@ -27,6 +27,7 @@ actor GestureEngine {
     private let config: GestureConfig
     private let statesContinuation: AsyncStream<EngineState>.Continuation
     private var handPresence: HandPresence = .absent
+    private var scrollRecognizer: TwoFingerScrollRecognizer
     /// Kept apart from `state` because an interruption can begin or end while paused by the user.
     private var isCameraInterrupted = false
     /// Kept apart from `state` so pausing or an interruption cannot cut a typing suppression short.
@@ -35,6 +36,7 @@ actor GestureEngine {
 
     init(config: GestureConfig) {
         self.config = config
+        scrollRecognizer = TwoFingerScrollRecognizer(config: config)
         (states, statesContinuation) = AsyncStream.makeStream(bufferingPolicy: .bufferingNewest(1))
     }
 
@@ -71,9 +73,15 @@ actor GestureEngine {
         }
     }
 
+    /// Every state entered this way starts without a hand. Arming restores the hand it was given.
     private func enter(_ newState: EngineState) {
-        state = newState
         handPresence = .absent
+        scrollRecognizer.reset()
+        publish(newState)
+    }
+
+    private func publish(_ newState: EngineState) {
+        state = newState
         statesContinuation.yield(newState)
     }
 
@@ -87,7 +95,9 @@ actor GestureEngine {
         if hasGap(before: reading) {
             forgetHand()
         }
-        updateHandPresence(isHandReady: isHandReady(in: reading), at: reading.capturedAt)
+        let readyHand = readyHand(in: reading)
+        updateHandPresence(isHandReady: readyHand != nil, at: reading.capturedAt)
+        updateScrolling(with: readyHand, at: reading.capturedAt)
     }
 
     private func isTypingSuppressed(at time: Date) -> Bool {
@@ -107,11 +117,10 @@ actor GestureEngine {
     }
 
     private func forgetHand() {
-        guard state == .armed else {
-            handPresence = .absent
-            return
+        switch state {
+        case .armed, .activeContinuous: enter(.idle)
+        case .pausedByUser, .interrupted, .suppressedByTyping, .idle: handPresence = .absent
         }
-        enter(.idle)
     }
 
     private func updateHandPresence(isHandReady: Bool, at time: Date) {
@@ -133,11 +142,22 @@ actor GestureEngine {
         }
     }
 
-    private func isHandReady(in reading: HandReading) -> Bool {
+    private func updateScrolling(with readyHand: HandFrame?, at time: Date) {
+        guard case .ready = handPresence else { return }
+        scrollRecognizer.update(with: readyHand, at: time)
+        let newState: EngineState = scrollRecognizer.isScrolling ? .activeContinuous(.verticalScroll) : .armed
+        if newState != state {
+            publish(newState)
+        }
+    }
+
+    /// The hand in the reading, if it is close enough and inside the active zone.
+    private func readyHand(in reading: HandReading) -> HandFrame? {
         guard case .hand(let frame) = reading,
               frame.wristToMiddleMCPDistance >= config.minActivationHandScale,
-              let palm = frame.frameLandmarks[.middleMCP] else { return false }
+              let palm = frame.frameLandmarks[.middleMCP] else { return nil }
         // The active zone is a fraction of the frame, so undo the aspect correction on x.
-        return config.activeZone.contains(CGPoint(x: palm.x / frame.aspectRatio, y: palm.y))
+        let palmInFrame = CGPoint(x: palm.x / frame.aspectRatio, y: palm.y)
+        return config.activeZone.contains(palmInFrame) ? frame : nil
     }
 }
