@@ -11,7 +11,8 @@ struct SpatialGestureApp: App {
         let model = AppModel(
             engine: GestureEngine(
                 config: config,
-                pageScroller: ScrollAnimator(config: config, injector: ScrollInjector())
+                pageScroller: ScrollAnimator(config: config, injector: ScrollInjector()),
+                pageZoomer: ZoomAnimator(config: config, injector: ZoomInjector())
             ),
             handFrameSource: handFrameSource,
             capture: CaptureController(

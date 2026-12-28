@@ -15,6 +15,7 @@ struct GestureConfig: Sendable {
 
     var fingerExtension = FingerExtensionThresholds(extendedAboveRatio: 1.15, curledBelowRatio: 1.05)
     var scroll = ScrollConfig()
+    var zoom = ZoomConfig()
 
     /// A longer silence from the camera breaks continuity: the hand must arm again and the smoothing starts over.
     /// At 15 FPS, one dropped frame leaves 0.13 s.
@@ -91,4 +92,29 @@ struct ScrollConfig: Sendable {
     var glideGainPerSwipeInSeries = 0.35
     var maxGlideSeriesGain = 2.5
     var glideEndPixelsPerSecond = 60.0
+}
+
+/// Pinch zooming, from the pose to the page. Fingertip distances are in hand lengths.
+struct ZoomConfig: Sendable {
+    /// In recordings the index finger reads at least 1.02 in a pinch, mostly 1.04 to 1.19 in a relaxed hand, and at
+    /// most 0.83 in a fist.
+    var indexExtension = FingerExtensionThresholds(extendedAboveRatio: 1.25, curledBelowRatio: 0.95)
+    /// The index finger may be bent up to this distance. Further apart it read at least 1.34 in recordings.
+    var maxBentIndexDistance = 0.8
+    /// Fingertips this close count as touching. Vision puts touching ones about 0.1 apart.
+    var maxTouchingDistance = 0.3
+    /// Fingertips this far apart start zooming out. A full spread is about 2.
+    var minApartDistance = 1.2
+    /// How long the starting position must be held.
+    var entrySeconds: TimeInterval = 0.15
+    /// How long the pose or the hand must be gone before a new start can choose the other direction.
+    var exitSeconds: TimeInterval = 0.2
+    /// How long a bent index finger must rest away from the thumb to count as a relaxed hand.
+    var relaxedRestSeconds: TimeInterval = 0.5
+    /// Movement that starts a zoom or shows that the fingers turned around or no longer rest.
+    var turningDistance = 0.15
+    /// One full spread about doubles the size.
+    var factorPerHandLength = 1.4
+    /// Time for the page to catch up with the fingers, which hides the steps between camera frames.
+    var followSeconds: TimeInterval = 0.1
 }

@@ -9,7 +9,7 @@ struct ScrollMovementTests {
     private let engine: GestureEngine
 
     init() {
-        engine = GestureEngine(config: GestureConfig(), pageScroller: recorder)
+        engine = GestureEngine(config: GestureConfig(), pageScroller: recorder, pageZoomer: ZoomRecorder())
     }
 
     @Test func aDipThenAFlickUpMovesThePageUp() async {
@@ -34,7 +34,7 @@ struct ScrollMovementTests {
 
     @Test func aSwipeCountsTheSameNearAndFar() async {
         let farRecorder = ScrollRecorder()
-        let farEngine = GestureEngine(config: GestureConfig(), pageScroller: farRecorder)
+        let farEngine = GestureEngine(config: GestureConfig(), pageScroller: farRecorder, pageZoomer: ZoomRecorder())
         let time = await startScrolling()
         _ = await dropFingers(startingAt: time)
         let farTime = await startScrolling(farEngine, handScale: 0.15)
@@ -103,7 +103,7 @@ struct ScrollMovementTests {
     /// The hand was partly turned away when the scroll started, so its size was only seen later.
     @Test func aHandThatFirstLooksSmallScrollsTheSame() async {
         let otherRecorder = ScrollRecorder()
-        let otherEngine = GestureEngine(config: GestureConfig(), pageScroller: otherRecorder)
+        let otherEngine = GestureEngine(config: GestureConfig(), pageScroller: otherRecorder, pageZoomer: ZoomRecorder())
         var time = await startScrolling()
         time = await moveFingertip(from: 1, to: 1, frames: 5, startingAt: time)
         _ = await dropFingers(startingAt: time)
@@ -118,7 +118,7 @@ struct ScrollMovementTests {
 
     @Test func aHarderFlickGlidesMuchFaster() async {
         let gentleRecorder = ScrollRecorder()
-        let gentleEngine = GestureEngine(config: GestureConfig(), pageScroller: gentleRecorder)
+        let gentleEngine = GestureEngine(config: GestureConfig(), pageScroller: gentleRecorder, pageZoomer: ZoomRecorder())
         var time = await startScrolling()
         time = await moveFingertip(from: 1, to: -1.2, frames: 14, startingAt: time, palmRise: 0)
         _ = await moveFingertip(from: -1.2, to: 1, frames: 4, startingAt: time)

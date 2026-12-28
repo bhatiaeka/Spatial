@@ -3,7 +3,7 @@ import simd
 import Testing
 
 struct GestureEngineTests {
-    private let engine = GestureEngine(config: GestureConfig(), pageScroller: ScrollRecorder())
+    private let engine = GestureEngine(config: GestureConfig(), pageScroller: ScrollRecorder(), pageZoomer: ZoomRecorder())
 
     @Test func startsPausedAndIgnoresHandsUntilEnabled() async {
         await showHand(from: 0, to: 1)

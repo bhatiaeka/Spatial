@@ -7,10 +7,11 @@ extension EngineState {
         case .idle: "Idle"
         case .armed: "Armed"
         case .activeContinuous(.verticalScroll): "Scrolling"
+        case .activeContinuous(.zoom): "Zooming"
         }
     }
 
-    /// The pause only replaces the two states that look as if a scroll could start.
+    /// The pause only replaces the two states that look as if a scroll or zoom could start.
     func title(isScrollPaused: Bool) -> String {
         switch self {
         case .idle, .armed: isScrollPaused ? "Scroll Paused" : title

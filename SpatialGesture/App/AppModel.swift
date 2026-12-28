@@ -31,18 +31,18 @@ final class AppModel {
     var isCodingAppScrollingEnabled: Bool {
         didSet {
             settings.set(isCodingAppScrollingEnabled, forKey: Self.codingAppScrollingEnabledKey)
-            sendScrollContext()
+            sendAppContext()
         }
     }
 
     var statusLine: String {
         if let captureError = capture.error { return captureError.message }
-        let title = engineState.title(isScrollPaused: isScrollPaused)
+        let title = engineState.title(isScrollPaused: arePageGesturesPaused)
         guard let frontmostApp else { return title }
         return "\(title) • \(frontmostApp.name)"
     }
 
-    private var isScrollPaused: Bool {
+    private var arePageGesturesPaused: Bool {
         guard let frontmostApp else { return false }
         return frontmostApp.isCodingApp && !isCodingAppScrollingEnabled
     }
@@ -146,8 +146,8 @@ final class AppModel {
         engineEventsContinuation.yield(isTrackingEnabled ? .trackingEnabled(at: .now) : .trackingDisabled)
     }
 
-    private func sendScrollContext() {
-        engineEventsContinuation.yield(.scrollContextChanged(isScrollPaused: isScrollPaused))
+    private func sendAppContext() {
+        engineEventsContinuation.yield(.appContextChanged(arePageGesturesPaused: arePageGesturesPaused))
     }
 
     private func followEngineStates() async {
@@ -161,7 +161,7 @@ final class AppModel {
     private func followFrontmostApp() async {
         for await app in frontmostAppMonitor.frontmostApps {
             frontmostApp = app
-            sendScrollContext()
+            sendAppContext()
             hud.follow(app)
         }
     }

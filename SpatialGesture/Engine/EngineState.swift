@@ -2,6 +2,7 @@ import Foundation
 
 enum ContinuousGesture: Equatable, Sendable {
     case verticalScroll
+    case zoom
 }
 
 enum EngineState: Equatable, Sendable {

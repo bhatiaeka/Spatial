@@ -9,8 +9,8 @@ enum EngineEvent: Sendable {
     /// Sent once when every cause has cleared.
     case interruptionEnded(at: Date)
     case keystroke(at: Date)
-    /// Sent whenever another app comes to the front or the user changes where scrolling is allowed.
-    case scrollContextChanged(isScrollPaused: Bool)
+    /// Sent whenever another app comes to the front or the user changes where scrolling and zooming are allowed.
+    case appContextChanged(arePageGesturesPaused: Bool)
     case handReading(HandReading)
 }
 
@@ -22,21 +22,25 @@ actor GestureEngine {
 
     private let config: GestureConfig
     private let pageScroller: any PageScrolling
+    private let pageZoomer: any PageZooming
     private let statesContinuation: AsyncStream<EngineState>.Continuation
     private var handReadiness: HandReadiness
     private var scrollRecognizer: TwoFingerScrollRecognizer
+    private var zoomRecognizer: PinchZoomRecognizer
     /// Kept apart from `state` because an interruption can begin or end while paused by the user.
     private var isCameraInterrupted = false
     /// Kept apart from `state` so pausing or an interruption cannot cut a typing suppression short.
     private var typingSuppressionEnd = Date.distantPast
     private var lastReadingTime: Date?
-    private var isScrollPaused = false
+    private var arePageGesturesPaused = false
 
-    init(config: GestureConfig, pageScroller: any PageScrolling) {
+    init(config: GestureConfig, pageScroller: any PageScrolling, pageZoomer: any PageZooming) {
         self.config = config
         self.pageScroller = pageScroller
+        self.pageZoomer = pageZoomer
         handReadiness = HandReadiness(config: config)
         scrollRecognizer = TwoFingerScrollRecognizer(config: config)
+        zoomRecognizer = PinchZoomRecognizer(config: config)
         (states, statesContinuation) = AsyncStream.makeStream(bufferingPolicy: .bufferingNewest(1))
     }
 
@@ -45,10 +49,10 @@ actor GestureEngine {
         case .trackingEnabled(let time):
             resume(at: time)
         case .trackingDisabled:
-            pageScroller.stop()
+            stopPage()
             enter(.pausedByUser)
         case .interruptionBegan:
-            pageScroller.stop()
+            stopPage()
             isCameraInterrupted = true
             guard state != .pausedByUser else { return }
             enter(.interrupted)
@@ -57,22 +61,22 @@ actor GestureEngine {
             guard state != .pausedByUser else { return }
             resume(at: time)
         case .keystroke(let time):
-            pageScroller.stop()
+            stopPage()
             typingSuppressionEnd = time.addingTimeInterval(config.typingSuppressionSeconds)
             guard state.isCameraNeeded else { return }
             enter(.suppressedByTyping(until: typingSuppressionEnd))
-        case .scrollContextChanged(let isScrollPaused):
-            self.isScrollPaused = isScrollPaused
-            endScroll()
+        case .appContextChanged(let arePageGesturesPaused):
+            self.arePageGesturesPaused = arePageGesturesPaused
+            endPageGesture()
         case .handReading(let reading):
             evaluate(reading)
         }
     }
 
-    /// The hand stays armed, but the pose must be held again to scroll.
-    private func endScroll() {
-        pageScroller.stop()
-        scrollRecognizer.reset()
+    /// The hand stays armed, but a pose must be held again to scroll or zoom.
+    private func endPageGesture() {
+        stopPage()
+        resetRecognizers()
         if case .activeContinuous = state {
             publish(visibleHandState)
         }
@@ -96,7 +100,17 @@ actor GestureEngine {
 
     private func forgetHand() {
         handReadiness.reset()
+        resetRecognizers()
+    }
+
+    private func resetRecognizers() {
         scrollRecognizer.reset()
+        zoomRecognizer.reset()
+    }
+
+    private func stopPage() {
+        pageScroller.stop()
+        pageZoomer.stop()
     }
 
     private func publish(_ newState: EngineState) {
@@ -118,33 +132,51 @@ actor GestureEngine {
         handReadiness.update(
             isHandUsable: usableHand != nil,
             at: reading.capturedAt,
-            lossToleranceSeconds: scrollRecognizer.isScrolling
-                ? config.scroll.handLossToleranceSeconds
-                : config.handLossToleranceSeconds
+            lossToleranceSeconds: handLossToleranceSeconds
         )
-        let movement = scrollMovement(with: usableHand, at: reading.capturedAt)
+        movePage(with: usableHand, at: reading.capturedAt)
         if visibleHandState != state {
             publish(visibleHandState)
         }
-        // Sent from here rather than through a stream, so nothing can scroll after a later keystroke or pause.
+    }
+
+    private var handLossToleranceSeconds: TimeInterval {
+        if scrollRecognizer.isScrolling { return config.scroll.handLossToleranceSeconds }
+        return zoomRecognizer.isZooming ? config.zoom.exitSeconds : config.handLossToleranceSeconds
+    }
+
+    /// Sends from here rather than through a stream, so nothing can move after a later keystroke or pause.
+    private func movePage(with usableHand: HandFrame?, at time: Date) {
+        guard !arePageGesturesPaused else { return }
+        guard handReadiness.isPresent else {
+            resetRecognizers()
+            return
+        }
+        // Both poses can linger, so the gesture that starts last ends the other. The fingers never hold a zoom's
+        // start between two swipes in recordings.
+        let wasScrolling = scrollRecognizer.isScrolling
+        let movement = scrollRecognizer.update(with: usableHand, at: time, isArmed: handReadiness.isReady)
         if movement.pixels != 0 {
             pageScroller.follow(movement)
+        }
+        if scrollRecognizer.isScrolling, !wasScrolling {
+            zoomRecognizer.reset()
+        }
+        let zoomFactor = zoomRecognizer.update(with: usableHand, at: time, isArmed: handReadiness.isReady)
+        if zoomFactor != 1 {
+            pageZoomer.zoom(by: zoomFactor)
+        }
+        if zoomRecognizer.isZooming, scrollRecognizer.isScrolling {
+            scrollRecognizer.reset()
+            pageScroller.stop()
         }
     }
 
     /// The state while nothing blocks the hand.
     private var visibleHandState: EngineState {
-        guard handReadiness.isReady else { return .idle }
-        return scrollRecognizer.isScrolling ? .activeContinuous(.verticalScroll) : .armed
-    }
-
-    private func scrollMovement(with usableHand: HandFrame?, at time: Date) -> PageMovement {
-        guard !isScrollPaused else { return PageMovement() }
-        guard handReadiness.isPresent else {
-            scrollRecognizer.reset()
-            return PageMovement()
-        }
-        return scrollRecognizer.update(with: usableHand, at: time, isArmed: handReadiness.isReady)
+        if !handReadiness.isReady { return .idle }
+        if scrollRecognizer.isScrolling { return .activeContinuous(.verticalScroll) }
+        return zoomRecognizer.isZooming ? .activeContinuous(.zoom) : .armed
     }
 
     private func isTypingSuppressed(at time: Date) -> Bool {

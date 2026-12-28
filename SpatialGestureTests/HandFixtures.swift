@@ -10,6 +10,9 @@ typealias FingerRatios = [Finger: Double]
 
 let twoFingerPose: FingerRatios = [.index: 1.3, .middle: 1.3, .ring: 0.8, .little: 0.8]
 let fist: FingerRatios = [.index: 0.8, .middle: 0.8, .ring: 0.8, .little: 0.8]
+/// The index finger bends when it touches the thumb.
+let touchingPinch: FingerRatios = [.index: 1.1, .middle: 0.8, .ring: 0.8, .little: 0.8]
+let spreadPinch: FingerRatios = [.index: 1.4, .middle: 0.8, .ring: 0.8, .little: 0.8]
 let openHand: FingerRatios = [.index: 1.3, .middle: 1.3, .ring: 1.3, .little: 1.3]
 
 /// A hand frame with only the joints the engine reads. `palmFraction` is the middle knuckle's
@@ -17,12 +20,14 @@ let openHand: FingerRatios = [.index: 1.3, .middle: 1.3, .ring: 1.3, .little: 1.
 /// `isTippedForward` hides the wrist and middle knuckle, as fingers pointing at the camera do.
 /// `isIndexKnuckleHidden` leaves only the middle one, as motion blur does.
 /// `indexTipOffset` is the index fingertip's height above its knuckle, and `palmRise` the middle knuckle's
-/// above the wrist, both in hand lengths.
+/// above the wrist, both in hand lengths. `fingertipDistance` is the one between thumb and index finger, also in
+/// hand lengths. Without it the thumb is undetected.
 func makeHandFrame(
     at secondsFromStart: TimeInterval,
     palmFraction: SIMD2<Double> = SIMD2(0.5, 0.6),
     handScale: Double = 0.2,
     fingerRatios: FingerRatios = [:],
+    fingertipDistance: Double? = nil,
     isTippedForward: Bool = false,
     isIndexKnuckleHidden: Bool = false,
     indexTipOffset: Double = 1,
@@ -43,14 +48,14 @@ func makeHandFrame(
         aspectRatio: testAspectRatio,
         frameLandmarks: frameLandmarks,
         handSpace: isTippedForward ? nil : HandSpace(
-            landmarks: makeFingerLandmarks(fingerRatios),
+            landmarks: makeFingerLandmarks(fingerRatios, fingertipDistance: fingertipDistance),
             wristToMiddleMCPDistance: handScale
         )
     )
 }
 
 /// Hand-space landmarks with every detected finger pointing straight up from the wrist.
-func makeFingerLandmarks(_ fingerRatios: FingerRatios) -> HandLandmarks {
+func makeFingerLandmarks(_ fingerRatios: FingerRatios, fingertipDistance: Double? = nil) -> HandLandmarks {
     let pipToWristDistance = 1.4
     var landmarks = HandLandmarks()
     landmarks[.wrist] = .zero
@@ -63,6 +68,9 @@ func makeFingerLandmarks(_ fingerRatios: FingerRatios) -> HandLandmarks {
         }
         landmarks[pip] = SIMD2(0, pipToWristDistance)
         landmarks[tip] = SIMD2(0, pipToWristDistance * ratio)
+    }
+    if let fingertipDistance, let indexTip = landmarks[.indexTip] {
+        landmarks[.thumbTip] = indexTip + SIMD2(fingertipDistance, 0)
     }
     return landmarks
 }
@@ -82,6 +90,33 @@ final class ScrollRecorder: PageScrolling {
 
     func forgetMovements() {
         movements.withLock { $0 = [] }
+    }
+
+    func stop() {
+        recordedStops.withLock { $0 += 1 }
+    }
+}
+
+/// A hand whose thumb and index fingertips are this far apart. The index finger bends below 0.8 hand lengths, as
+/// far as in the most bent real pinches.
+func makePinchFrame(at secondsFromStart: TimeInterval, fingertipDistance: Double) -> HandFrame {
+    makeHandFrame(
+        at: secondsFromStart,
+        fingerRatios: fingertipDistance < 0.8 ? touchingPinch : spreadPinch,
+        fingertipDistance: fingertipDistance
+    )
+}
+
+/// Records zooms instead of sending them.
+final class ZoomRecorder: PageZooming {
+    private let factor = Mutex(1.0)
+    private let recordedStops = Mutex(0)
+
+    var totalFactor: Double { factor.withLock { $0 } }
+    var stopCount: Int { recordedStops.withLock { $0 } }
+
+    func zoom(by factor: Double) {
+        self.factor.withLock { $0 *= factor }
     }
 
     func stop() {

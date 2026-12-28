@@ -13,7 +13,7 @@ struct AppModelTests {
     private let settings = InMemorySettings()
 
     init() {
-        engine = GestureEngine(config: GestureConfig(), pageScroller: recorder)
+        engine = GestureEngine(config: GestureConfig(), pageScroller: recorder, pageZoomer: ZoomRecorder())
     }
 
     @Test func aCodingAppInFrontPausesScrollingUntilTheToggleIsOn() async {
