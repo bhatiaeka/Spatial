@@ -163,7 +163,7 @@ struct ScrollMovementTests {
         for _ in 0..<3 {
             time = await moveFingertip(from: 1, to: -1.2, frames: 9, startingAt: time, fingerRatios: fist)
             time = await moveFingertip(from: -1.2, to: -1.2, frames: 6, startingAt: time, fingerRatios: fist)
-            #expect(await engine.state == .activeContinuous(.verticalScroll))
+            #expect(await engine.state == .activeContinuous(.scroll))
             let totalBeforeFlick = recorder.totalPixels
             time = await moveFingertip(from: -1.2, to: 1, frames: 4, startingAt: time)
             #expect(recorder.totalPixels > totalBeforeFlick)
@@ -199,7 +199,7 @@ struct ScrollMovementTests {
         let engine = otherEngine ?? engine
         await engine.handle(.trackingEnabled(at: testStart))
         let time = await moveFingertip(from: 1, to: 1, frames: 10, startingAt: 0, engine, handScale: handScale)
-        #expect(await engine.state == .activeContinuous(.verticalScroll))
+        #expect(await engine.state == .activeContinuous(.scroll))
         return time
     }
 

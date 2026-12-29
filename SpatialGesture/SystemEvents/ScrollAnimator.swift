@@ -1,15 +1,20 @@
 import Foundation
 import Synchronization
 
+enum ScrollAxis: Sendable {
+    case vertical
+    case horizontal
+}
+
 struct PageMovement: Equatable, Sendable {
-    /// Positive moves the page up, revealing what is below.
+    var axis = ScrollAxis.vertical
+    /// Positive reveals what is further down or further to the right.
     var pixels = 0.0
     /// How fast the page glides on in the same direction, never negative.
     var glidePixelsPerSecond = 0.0
 }
 
 protocol PageScrolling: Sendable {
-    /// Positive moves the page up, revealing what is below.
     func follow(_ movement: PageMovement)
     /// Stops at once, including a glide.
     func stop()
@@ -43,7 +48,7 @@ final class ScrollAnimator: PageScrolling {
         motion.withLock { motion in
             let pixels = motion.advance(bySeconds: elapsedSeconds)
             if pixels != 0 {
-                injector.scrollVertically(byPixels: pixels)
+                injector.scroll(motion.axis, byPixels: pixels)
             }
             return !motion.isAtRest
         }

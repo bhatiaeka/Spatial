@@ -3,7 +3,7 @@ import Testing
 
 /// Entering and leaving the scroll state. Readings arrive every 10 ms.
 struct ScrollEngineTests {
-    private static let scrolling = EngineState.activeContinuous(.verticalScroll)
+    private static let scrolling = EngineState.activeContinuous(.scroll)
 
     private let engine = GestureEngine(config: GestureConfig(), pageScroller: ScrollRecorder(), pageZoomer: ZoomRecorder())
 

@@ -101,11 +101,37 @@ struct ScrollMotionTests {
 
     @Test(arguments: [Int32(7), -7])
     func scrollEventsArePixelPreciseAndIgnoreHeldModifierKeys(pixels: Int32) throws {
-        let event = try #require(ScrollInjector.makeEvent(movingPageUpByPixels: pixels))
+        let down = try #require(ScrollInjector.makeEvent(.vertical, scrollingByPixels: pixels))
+        let right = try #require(ScrollInjector.makeEvent(.horizontal, scrollingByPixels: pixels))
 
-        #expect(event.getIntegerValueField(.scrollWheelEventPointDeltaAxis1) == Int64(-pixels))
-        #expect(event.getIntegerValueField(.scrollWheelEventIsContinuous) != 0)
-        #expect(event.flags == [])
+        #expect(down.getIntegerValueField(.scrollWheelEventPointDeltaAxis1) == Int64(-pixels))
+        #expect(down.getIntegerValueField(.scrollWheelEventPointDeltaAxis2) == 0)
+        #expect(right.getIntegerValueField(.scrollWheelEventPointDeltaAxis1) == 0)
+        #expect(right.getIntegerValueField(.scrollWheelEventPointDeltaAxis2) == Int64(-pixels))
+        for event in [down, right] {
+            #expect(event.getIntegerValueField(.scrollWheelEventIsContinuous) != 0)
+            #expect(event.flags == [])
+        }
+    }
+
+    /// Safari and Chrome go back or forward only for sideways scrolls with a phase.
+    @Test func aSidewaysScrollCannotChangeThePage() throws {
+        let event = try #require(ScrollInjector.makeEvent(.horizontal, scrollingByPixels: 40))
+
+        #expect(event.getIntegerValueField(.scrollWheelEventScrollPhase) == 0)
+        #expect(event.getIntegerValueField(.scrollWheelEventMomentumPhase) == 0)
+    }
+
+    @Test(arguments: [(ScrollAxis.vertical, ScrollAxis.horizontal), (.horizontal, .vertical)])
+    mutating func aSwipeAlongTheOtherAxisStopsTheOldGlide(first: ScrollAxis, second: ScrollAxis) {
+        motion.follow(PageMovement(axis: first, pixels: 300, glidePixelsPerSecond: 2500))
+        _ = refresh(times: 10)
+        #expect(motion.axis == first)
+        motion.follow(PageMovement(axis: second, pixels: 20))
+
+        #expect(motion.axis == second)
+        #expect((19...20).contains(refresh(times: 60).reduce(0, +)))
+        #expect(motion.isAtRest)
     }
 
     /// A quick swipe over four camera frames, then two seconds without movement.

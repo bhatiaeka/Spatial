@@ -13,7 +13,10 @@ struct TwoFingerScrollRecognizer: Sendable {
         var handScale: Double
         var poseLastSeenAt: Date
         var otherPoseSince: Date?
-        var swipes: FingerSwipeTracker
+        var verticalSwipes: FingerSwipeTracker
+        var sidewaysSwipes: SidewaysSwipeTracker
+        /// Along which the page last moved.
+        var latestAxis: ScrollAxis?
     }
 
     private enum Phase {
@@ -24,6 +27,12 @@ struct TwoFingerScrollRecognizer: Sendable {
 
     var isScrolling: Bool {
         if case .scrolling = phase { true } else { false }
+    }
+
+    /// Whether the latest swipe to the side is recent enough for another one to follow.
+    func isSwipingSideways(at time: Date) -> Bool {
+        guard case .scrolling(let session) = phase else { return false }
+        return session.sidewaysSwipes.isSwiping(at: time)
     }
 
     private let config: GestureConfig
@@ -50,18 +59,43 @@ struct TwoFingerScrollRecognizer: Sendable {
             phase = .waiting
             return PageMovement()
         }
-        let progress = hand.flatMap { fingerPosition(in: $0, handScale: session.handScale) }
-            .map { session.swipes.swipeProgress(movingTo: $0) }
+        let movement = hand.map { movePage(in: &session, with: $0, at: time) }
         phase = .scrolling(session)
-        return progress.map(pageMovement) ?? PageMovement()
+        return movement ?? PageMovement()
     }
 
-    private func pageMovement(for progress: SwipeProgress) -> PageMovement {
+    /// Each tracker sees every movement, because it has to follow the hand back too.
+    private func movePage(in session: inout Session, with hand: HandFrame, at time: Date) -> PageMovement {
+        let sidewaysProgress = session.sidewaysSwipes.swipeProgress(movingTo: hand, handScale: session.handScale)
+        let verticalProgress = fingerPosition(in: hand, handScale: session.handScale)
+            .map { session.verticalSwipes.swipeProgress(movingTo: $0) } ?? SwipeProgress()
+        // The fingers also rise or sink slowly at the end of a stroke to the side. A swipe up or down can drift to the
+        // side and is slow at its end too, so once it has moved the page it keeps it while it goes on.
+        let isStillMovingSideways = sidewaysProgress.distance != 0
+            && session.latestAxis != .vertical
+            && verticalProgress.speed < config.scroll.sideways.minSpeed
+        let isSideways = verticalProgress.distance == 0
+            || isStillMovingSideways
+            || session.sidewaysSwipes.isUpOrDownPartOfSwipe(at: time)
+        let movement = isSideways
+            ? pageMovement(.horizontal, for: sidewaysProgress)
+            : pageMovement(.vertical, for: verticalProgress)
+        if movement.pixels != 0 {
+            session.latestAxis = movement.axis
+        }
+        return movement
+    }
+
+    private func pageMovement(_ axis: ScrollAxis, for progress: SwipeProgress) -> PageMovement {
         let fingerPixelsPerSecond = progress.speed * config.scroll.pixelsPerHandLength
         let glidePixelsPerSecond = fingerPixelsPerSecond * progress.speed / config.scroll.evenGlideSwipeSpeed
         let seriesGain = 1 + Double(progress.earlierSwipesInSeries) * config.scroll.glideGainPerSwipeInSeries
+        // The content goes where the fingers go. Moving up reveals what is further down, but moving to the right
+        // reveals what is further to the left.
+        let revealingDirection: Double = axis == .vertical ? 1 : -1
         return PageMovement(
-            pixels: progress.distance * config.scroll.pixelsPerHandLength,
+            axis: axis,
+            pixels: progress.distance * revealingDirection * config.scroll.pixelsPerHandLength,
             glidePixelsPerSecond: min(glidePixelsPerSecond, config.scroll.maxGlidePixelsPerSecond)
                 * min(seriesGain, config.scroll.maxGlideSeriesGain)
         )
@@ -90,7 +124,8 @@ struct TwoFingerScrollRecognizer: Sendable {
         phase = .scrolling(Session(
             handScale: handSpace.wristToMiddleMCPDistance,
             poseLastSeenAt: time,
-            swipes: FingerSwipeTracker(config: config.scroll)
+            verticalSwipes: FingerSwipeTracker(config: config.scroll),
+            sidewaysSwipes: SidewaysSwipeTracker(config: config.scroll)
         ))
     }
 

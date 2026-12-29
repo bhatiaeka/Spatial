@@ -1,7 +1,7 @@
 import Foundation
 
 enum ContinuousGesture: Equatable, Sendable {
-    case verticalScroll
+    case scroll
     case zoom
 }
 

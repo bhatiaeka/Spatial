@@ -1,7 +1,9 @@
 import Foundation
 
-/// The page's movement between camera frames, in whole pixels.
+/// The page's movement between camera frames, in whole pixels. It never moves diagonally: a movement along the other
+/// axis stops the page first.
 struct ScrollMotion: Sendable {
+    private(set) var axis = ScrollAxis.vertical
     var isAtRest: Bool { motion.isAtRest }
 
     private var motion: GlideMotion
@@ -22,7 +24,10 @@ struct ScrollMotion: Sendable {
     }
 
     mutating func follow(_ movement: PageMovement) {
-        if motion.isGliding(against: movement.pixels) {
+        if movement.axis != axis {
+            stop()
+            axis = movement.axis
+        } else if motion.isGliding(against: movement.pixels) {
             unsentPixels = 0
         }
         motion.follow(movement.pixels, glideSpeed: movement.glidePixelsPerSecond)

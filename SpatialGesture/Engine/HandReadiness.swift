@@ -55,10 +55,12 @@ struct HandReadiness: Sendable {
     }
 
     /// Less strict than arming: fingers tipped forward make the hand look small and often hide the palm.
-    func canKeepScrolling(with frame: HandFrame) -> Bool {
+    /// The palm often sinks to the bottom of the frame when one swipe to the side follows another.
+    func canKeepScrolling(with frame: HandFrame, isSwipingSideways: Bool) -> Bool {
         guard frame.frameLandmarks.isIndexFingerVisible else { return false }
         guard let palm = frame.frameLandmarks[.middleMCP] else { return true }
-        return isPalm(palm, in: config.activeZone, aspectRatio: frame.aspectRatio)
+        let zone = isSwipingSideways ? config.scroll.sideways.activeZone : config.activeZone
+        return isPalm(palm, in: zone, aspectRatio: frame.aspectRatio)
     }
 
     private func isUpright(_ frame: HandFrame, in zone: CGRect) -> Bool {

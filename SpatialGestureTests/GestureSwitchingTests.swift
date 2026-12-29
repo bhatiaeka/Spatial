@@ -3,7 +3,7 @@ import Testing
 
 /// Going back and forth between pinch zooming and two-finger scrolling, at 30 camera frames per second.
 struct GestureSwitchingTests {
-    private static let scrolling = EngineState.activeContinuous(.verticalScroll)
+    private static let scrolling = EngineState.activeContinuous(.scroll)
     private static let zooming = EngineState.activeContinuous(.zoom)
 
     private let scrolls = ScrollRecorder()

@@ -3,7 +3,7 @@ import Testing
 
 /// Readings arrive every 10 ms.
 struct CodingAppPauseTests {
-    private static let scrolling = EngineState.activeContinuous(.verticalScroll)
+    private static let scrolling = EngineState.activeContinuous(.scroll)
 
     private let recorder = ScrollRecorder()
     private let engine: GestureEngine

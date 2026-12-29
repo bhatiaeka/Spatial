@@ -6,7 +6,7 @@ extension EngineState {
         case .suppressedByTyping: "Typing Paused"
         case .idle: "Idle"
         case .armed: "Armed"
-        case .activeContinuous(.verticalScroll): "Scrolling"
+        case .activeContinuous(.scroll): "Scrolling"
         case .activeContinuous(.zoom): "Zooming"
         }
     }

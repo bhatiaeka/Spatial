@@ -29,7 +29,7 @@ struct AppModelTests {
         model.isCodingAppScrollingEnabled = true
         #expect(await eventually { recorder.stopCount == stopCount + 1 })
         #expect(await eventually { model.statusLine == "Armed • Xcode" })
-        #expect(await stateAfterHoldingThePose(from: 1) == .activeContinuous(.verticalScroll))
+        #expect(await stateAfterHoldingThePose(from: 1) == .activeContinuous(.scroll))
     }
 
     @Test func leavingACodingAppResumesScrolling() async {
@@ -40,7 +40,7 @@ struct AppModelTests {
         await bringToFront(Self.xcode)
         await bringToFront(Self.safari)
         #expect(model.statusLine == "Idle • Safari")
-        #expect(await stateAfterHoldingThePose(from: 0) == .activeContinuous(.verticalScroll))
+        #expect(await stateAfterHoldingThePose(from: 0) == .activeContinuous(.scroll))
     }
 
     @Test func theTrackingToggleReachesTheEngine() async {

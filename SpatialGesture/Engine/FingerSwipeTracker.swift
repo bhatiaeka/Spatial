@@ -12,7 +12,7 @@ struct FingerPosition: Sendable {
 
 /// What a camera frame adds to a swipe.
 struct SwipeProgress: Equatable, Sendable {
-    /// In hand lengths, positive for a swipe up.
+    /// In hand lengths, positive for a swipe up or to the right.
     var distance = 0.0
     /// In hand lengths per second, never negative. A swipe that is recognized late reports its top speed.
     var speed = 0.0

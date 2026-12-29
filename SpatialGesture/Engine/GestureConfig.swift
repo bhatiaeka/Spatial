@@ -95,6 +95,48 @@ struct ScrollConfig: Sendable {
     var glideGainPerSwipeInSeries = 0.35
     var maxGlideSeriesGain = 2.5
     var glideEndPixelsPerSecond = 60.0
+
+    var sideways = SidewaysSwipeConfig()
+}
+
+/// Swipes to the left and right. Distances are in hand lengths, speeds in hand lengths per second.
+struct SidewaysSwipeConfig: Sendable {
+    /// How much of the latest movement has to look like a swipe.
+    var strokeSeconds: TimeInterval = 0.2
+    /// The fastest part of a stroke can hide the hand for this long.
+    var maxSecondsHidden: TimeInterval = 0.35
+    /// A longer time between two camera frames that show the hand counts as this much of a stroke.
+    var longestStepSeconds: TimeInterval = 0.07
+    /// The same where the speed on `setOffTravel` is measured.
+    var longestStepSecondsForSetOff: TimeInterval = 0.12
+    /// How far the fingertip must have gone within `strokeSeconds`, so that a move that has slowed down since cannot
+    /// become a swipe.
+    var minTravel = 0.5
+    /// Also what a swipe up or down needs to take over from one that is still moving to the side.
+    var minSpeed = 6.0
+    /// How far the fingertip must go to swipe. The speed on this part of a move tells a swipe from a move that gets the
+    /// hand ready or brings it back.
+    var setOffTravel = 0.7
+    /// Stands in for a move the other way while there is none to compare to.
+    var typicalSetOffSpeed = 8.0
+    /// Limits how sure the app gets of the direction, so that one clear swipe the other way changes it.
+    var maxDirectionLean = 0.5
+    /// Moves that set off about equally fast leave the direction undecided.
+    var undecidedDirectionLean = 0.2
+    /// After a longer rest the next swipe may go either way.
+    var directionMemorySeconds: TimeInterval = 0.5
+    /// Where the palm may go while one swipe follows another, as `GestureConfig.activeZone`. In recordings it sank as
+    /// low as 0.03.
+    var activeZone = CGRect(x: 0.15, y: 0, width: 0.70, height: 1)
+    var maxSecondsBetweenSwipes: TimeInterval = 1.5
+    /// How long the index finger may be out of sight in that time. In recordings a hand turned to the right hid it for
+    /// up to 0.6 s.
+    var handLossToleranceSeconds: TimeInterval = 0.8
+    /// How much further the fingertip must have moved to the side than up or down within this time.
+    var minSidewaysRatio = 1.2
+    var upOrDownSeconds: TimeInterval = 0.4
+    /// How long after a swipe the fingers may still rise or sink a little without scrolling up or down.
+    var returnSeconds: TimeInterval = 1.0
 }
 
 /// Pinch zooming, from the pose to the page. Fingertip distances are in hand lengths.

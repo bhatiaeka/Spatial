@@ -132,7 +132,7 @@ actor GestureEngine {
         handReadiness.update(
             isHandUsable: usableHand != nil,
             at: reading.capturedAt,
-            lossToleranceSeconds: handLossToleranceSeconds
+            lossToleranceSeconds: handLossToleranceSeconds(at: reading.capturedAt)
         )
         movePage(with: usableHand, at: reading.capturedAt)
         if visibleHandState != state {
@@ -140,7 +140,8 @@ actor GestureEngine {
         }
     }
 
-    private var handLossToleranceSeconds: TimeInterval {
+    private func handLossToleranceSeconds(at time: Date) -> TimeInterval {
+        if scrollRecognizer.isSwipingSideways(at: time) { return config.scroll.sideways.handLossToleranceSeconds }
         if scrollRecognizer.isScrolling { return config.scroll.handLossToleranceSeconds }
         return zoomRecognizer.isZooming ? config.zoom.exitSeconds : config.handLossToleranceSeconds
     }
@@ -155,6 +156,7 @@ actor GestureEngine {
         // Both poses can linger, so the gesture that starts last ends the other. The fingers never hold a zoom's
         // start between two swipes in recordings.
         let wasScrolling = scrollRecognizer.isScrolling
+        let zoomingHand = zoomingHand(from: usableHand)
         let movement = scrollRecognizer.update(
             with: scrollingHand(from: usableHand),
             at: time,
@@ -168,7 +170,7 @@ actor GestureEngine {
             zoomRecognizer.reset()
             pageZoomer.stop()
         }
-        let zoomMovement = zoomRecognizer.update(with: usableHand, at: time, isArmed: handReadiness.isReady)
+        let zoomMovement = zoomRecognizer.update(with: zoomingHand, at: time, isArmed: handReadiness.isReady)
         if zoomMovement.logFactor != 0 {
             // A scroll that has ended can still glide. A hand that only closes after a swipe must not cut that short.
             pageScroller.stop()
@@ -183,7 +185,7 @@ actor GestureEngine {
     /// The state while nothing blocks the hand.
     private var visibleHandState: EngineState {
         if !handReadiness.isReady { return .idle }
-        if scrollRecognizer.isScrolling { return .activeContinuous(.verticalScroll) }
+        if scrollRecognizer.isScrolling { return .activeContinuous(.scroll) }
         return zoomRecognizer.isZooming ? .activeContinuous(.zoom) : .armed
     }
 
@@ -209,11 +211,20 @@ actor GestureEngine {
         return usableHand
     }
 
+    /// A hand that sank between two swipes to the side is too low to start a zoom.
+    private func zoomingHand(from usableHand: HandFrame?) -> HandFrame? {
+        guard let usableHand, scrollRecognizer.isScrolling else { return usableHand }
+        return handReadiness.canKeepScrolling(with: usableHand, isSwipingSideways: false) ? usableHand : nil
+    }
+
     /// The hand in the reading, if it may act in the current state.
     private func usableHand(in reading: HandReading) -> HandFrame? {
         guard case .hand(let frame) = reading else { return nil }
         let isUsable = if scrollRecognizer.isScrolling {
-            handReadiness.canKeepScrolling(with: frame)
+            handReadiness.canKeepScrolling(
+                with: frame,
+                isSwipingSideways: scrollRecognizer.isSwipingSideways(at: reading.capturedAt)
+            )
         } else if zoomRecognizer.isZooming {
             handReadiness.canKeepZooming(with: frame)
         } else {

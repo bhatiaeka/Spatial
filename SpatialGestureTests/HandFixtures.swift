@@ -21,9 +21,10 @@ let openHand: FingerRatios = [.index: 1.3, .middle: 1.3, .ring: 1.3, .little: 1.
 /// position as a fraction of the mirrored camera frame. Fingers without a ratio are undetected.
 /// `isTippedForward` hides the wrist and middle knuckle, as fingers pointing at the camera do.
 /// `isIndexKnuckleHidden` leaves only the middle one, as motion blur does.
-/// `indexTipOffset` is the index fingertip's height above its knuckle, and `palmRise` the middle knuckle's
-/// above the wrist, both in hand lengths. `fingertipDistance` is the one between thumb and index finger, also in
-/// hand lengths. Without it the thumb is undetected.
+/// `indexTipOffset` is the index fingertip's height above its knuckle, `indexTipSideOffset` how far it is to the right
+/// of it, and `palmRise` the middle knuckle's height above the wrist, all in hand lengths. `middleTipOffset` is both
+/// offsets of the middle fingertip. Without it, that one is not seen in the camera frame. `fingertipDistance` is the one
+/// between thumb and index finger, also in hand lengths. Without it the thumb is undetected.
 func makeHandFrame(
     at secondsFromStart: TimeInterval,
     palmFraction: SIMD2<Double> = SIMD2(0.5, 0.6),
@@ -33,6 +34,8 @@ func makeHandFrame(
     isTippedForward: Bool = false,
     isIndexKnuckleHidden: Bool = false,
     indexTipOffset: Double = 1,
+    indexTipSideOffset: Double = 0,
+    middleTipOffset: SIMD2<Double>? = nil,
     palmRise: Double = 1
 ) -> HandFrame {
     let middleMCP = SIMD2(palmFraction.x * testAspectRatio, palmFraction.y)
@@ -44,7 +47,8 @@ func makeHandFrame(
     if !isIndexKnuckleHidden {
         frameLandmarks[.indexMCP] = middleMCP
     }
-    frameLandmarks[.indexTip] = middleMCP + SIMD2(0, indexTipOffset * handScale)
+    frameLandmarks[.indexTip] = middleMCP + SIMD2(indexTipSideOffset, indexTipOffset) * handScale
+    frameLandmarks[.middleTip] = middleTipOffset.map { middleMCP + $0 * handScale }
     return HandFrame(
         capturedAt: testStart.addingTimeInterval(secondsFromStart),
         aspectRatio: testAspectRatio,
@@ -83,8 +87,17 @@ final class ScrollRecorder: PageScrolling {
     private let recordedStops = Mutex(0)
 
     var totalPixels: Double { movements.withLock { $0.reduce(0) { $0 + $1.pixels } } }
+    var downwardPixels: Double { totalPixels(along: .vertical) }
+    /// Positive when the page revealed what is further to the right.
+    var rightwardPixels: Double { totalPixels(along: .horizontal) }
     var fastestGlide: Double { movements.withLock { $0.map(\.glidePixelsPerSecond).max() ?? 0 } }
+    /// The one that the page glides along.
+    var latestAxis: ScrollAxis? { movements.withLock { $0.last?.axis } }
     var stopCount: Int { recordedStops.withLock { $0 } }
+
+    private func totalPixels(along axis: ScrollAxis) -> Double {
+        movements.withLock { $0.filter { $0.axis == axis }.reduce(0) { $0 + $1.pixels } }
+    }
 
     func follow(_ movement: PageMovement) {
         movements.withLock { $0.append(movement) }
