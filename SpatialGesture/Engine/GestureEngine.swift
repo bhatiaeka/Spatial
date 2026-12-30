@@ -77,6 +77,13 @@ actor GestureEngine {
         }
     }
 
+    /// Returns the gesture that is active after the picture. In one call, so that no other event comes in between.
+    func handle(_ picture: CameraPicture) -> ContinuousGesture? {
+        handle(.picture(picture))
+        guard case .activeContinuous(let gesture) = state else { return nil }
+        return gesture
+    }
+
     /// The hand stays armed, but a pose must be held again.
     private func endGesture() {
         pageGestures.stopPage()

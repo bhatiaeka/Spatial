@@ -142,8 +142,9 @@ final class RealPointerMonitor: RealPointerMonitoring {
         Int(event.getIntegerValueField(.mouseEventButtonNumber))
     }
 
+    /// Only of the real trackpad and mouse. The app's own press must never look like a button that is held (K6).
     private static func buttonsDown() -> Set<Int> {
         let buttons: [CGMouseButton] = [.left, .right, .center]
-        return Set(buttons.filter { CGEventSource.buttonState(.combinedSessionState, button: $0) }.map { Int($0.rawValue) })
+        return Set(buttons.filter { CGEventSource.buttonState(.hidSystemState, button: $0) }.map { Int($0.rawValue) })
     }
 }

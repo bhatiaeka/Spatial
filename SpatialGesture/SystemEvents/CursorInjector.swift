@@ -12,11 +12,12 @@ protocol CursorInjecting: Sendable {
 /// Sends "mouse moved" events, so buttons, the Dock and hot corners react as with the trackpad. macOS drops them without
 /// Accessibility access.
 struct CursorInjector: CursorInjecting, @unchecked Sendable {
-    /// Not marked as `Sendable`, but only changed in `init`.
-    private let source: CGEventSource?
+    /// Not marked as `Sendable`, but never changed here.
+    private let source = Self.makeSource()
 
-    init() {
-        source = CGEventSource(stateID: .combinedSessionState)
+    /// For everything the app sends in place of the trackpad.
+    static func makeSource() -> CGEventSource? {
+        let source = CGEventSource(stateID: .combinedSessionState)
         // By default macOS ignores the trackpad for 0.25 s after such an event.
         source?.localEventsSuppressionInterval = 0
         let permitEverything: CGEventFilterMask = [
@@ -28,6 +29,7 @@ struct CursorInjector: CursorInjecting, @unchecked Sendable {
         for state in suppressionStates {
             source?.setLocalEventsFilterDuringSuppressionState(permitEverything, state: state)
         }
+        return source
     }
 
     var reportedPosition: CGPoint? { CGEvent(source: nil)?.location }

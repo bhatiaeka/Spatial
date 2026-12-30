@@ -17,6 +17,7 @@ struct GestureConfig: Sendable {
     var scroll = ScrollConfig()
     var zoom = ZoomConfig()
     var pointing = PointingConfig()
+    var clicking = KnuckleTapConfig()
 
     /// A longer silence from the camera breaks continuity: the hand must arm again and the smoothing starts over.
     /// At 15 FPS, one dropped frame leaves 0.13 s.

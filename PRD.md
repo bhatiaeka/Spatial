@@ -11,7 +11,7 @@
 ---
 
 ## 2. Explicit Non-Goals (Out of Scope — Do Not Build)
-- **No mouse replacement** beyond the pointing described in `PRD-cursor-pointing.md`.
+- **No mouse replacement** beyond the pointing described in `PRD-cursor-pointing.md` and the single click in `PRD-hand-clicking.md`.
 - **No Wrist-Rotation / Dial Gestures (No Air-Dial):** Two-Finger Vertical Scroll is the sole built-in continuous gesture; volume, playback, and other actions are handled via custom gestures.
 - **No Cloud, Telemetry, or Network Calls:** 100% local on-device execution; zero analytics, accounts, or network sockets.
 - **No iPhone / Multi-Camera Streaming in V1:** Target `AVCaptureDevice.default(for: .video)` (standard macOS camera input only).
@@ -193,6 +193,7 @@ These override the sections above where they differ.
 - **What stops a zoom (FR-2, FR-5):** the same as a scroll: a keystroke, turning tracking off, an interruption, or a change of app or toggle. Zoom also pauses in coding apps and follows **Enable Gestures in Coding Apps**.
 - **Scroll pause badge (FR-6):** `Scroll Paused` replaces `Idle` and `Armed` in the menu while a coding app is in front and **Enable Gestures in Coding Apps** is off.
 - **Cursor pointing (Sections 2 and 5):** a third built-in continuous gesture, added before Milestone 3. The cursor follows the raised index finger. `PRD-cursor-pointing.md` has its requirements, results and phases. It changes two things here: a zoom out also needs the thumb out to the side, because a long index finger is far from a resting thumb too, and **Enable Scrolling in Coding Apps** is now called **Enable Gestures in Coding Apps**, because it covers all three gestures.
+- **Clicking by hand (Sections 2 and 5):** while pointing, a quick tap of the thumb on the knuckle at the bottom of the index finger is one left click, added before Milestone 3. It goes to where the finger pointed before the thumb moved. `PRD-hand-clicking.md` has its requirements and results. There is no double click, right click or dragging by hand. The gesture is not a state of the engine: it happens while pointing. **Enable Gestures in Coding Apps** also decides whether the window of a coding app can be clicked, even with another app in front, because a click can press a button there.
 - **Identity:** bundle ID `com.spatialgesture.app`, team `JUL6YYVAYM`, Apple Development certificate for development builds.
 
 ### To settle before Milestone 3

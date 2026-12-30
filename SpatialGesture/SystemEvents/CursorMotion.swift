@@ -1,7 +1,7 @@
 import CoreGraphics
 import Foundation
 
-/// Where the cursor is and where it goes, in Quartz points (F8, F11, F13, F14).
+/// Where the cursor is and where it goes, in Quartz points (F8, F11, F13, F14, K3, K4).
 struct CursorMotion: Sendable {
     struct Step: Equatable, Sendable {
         let position: CGPoint
@@ -15,6 +15,8 @@ struct CursorMotion: Sendable {
     }
 
     private(set) var isFollowing = false
+    /// From the step back before a click until the button is up, nothing moves the cursor (K4).
+    private(set) var isHeld = false
 
     private let config: PointingConfig
     private var displayBounds = CGRect.zero
@@ -55,13 +57,33 @@ struct CursorMotion: Sendable {
         placesOfPictures.removeAll { pictureTime - $0.time > config.placeMemorySeconds }
     }
 
-    /// Ends following with one step to the place of this picture. `nil` if the cursor is there already, or if the
-    /// picture is older than the start.
+    /// Ends following with one step to the place of this picture. `nil` if the cursor is there already or held, or if
+    /// the picture is older than the start.
     mutating func goBack(toPictureTime time: TimeInterval) -> Step? {
-        let place = placesOfPictures.last { $0.time <= time + 1e-6 }
-        let step = isFollowing ? place.flatMap { step(to: $0.position) } : nil
+        let step = isHeld ? nil : place(atPictureTime: time).flatMap { step(to: $0) }
         stop()
         return step
+    }
+
+    /// `nil` if the picture is older than the start, or if following has ended.
+    func place(atPictureTime time: TimeInterval) -> CGPoint? {
+        guard isFollowing else { return nil }
+        return placesOfPictures.last { Self.isPlace($0, notAfter: time) }?.position
+    }
+
+    /// Goes back to the place of this picture and stays there until `letGo`. Following goes on from there. Later places
+    /// are forgotten, so that F13 and F14 cannot go back to one of them (K3).
+    mutating func hold(atPictureTime time: TimeInterval) -> Step? {
+        guard let place = place(atPictureTime: time) else { return nil }
+        isHeld = true
+        placesOfPictures.removeAll { !Self.isPlace($0, notAfter: time) }
+        let step = step(to: place)
+        rest()
+        return step
+    }
+
+    mutating func letGo() {
+        isHeld = false
     }
 
     mutating func stop() {
@@ -71,7 +93,7 @@ struct CursorMotion: Sendable {
 
     /// Moves in even steps and stops exactly at the target, never past it.
     mutating func advance(bySeconds elapsedSeconds: TimeInterval) -> Step? {
-        guard isFollowing, secondsUntilTarget > 0 else { return nil }
+        guard isFollowing, !isHeld, secondsUntilTarget > 0 else { return nil }
         let share = min(1, elapsedSeconds / secondsUntilTarget)
         secondsUntilTarget -= elapsedSeconds
         return step(to: share == 1 ? target : CGPoint(
@@ -103,6 +125,11 @@ struct CursorMotion: Sendable {
             x: min(max(position.x, displayBounds.minX), displayBounds.maxX - 1),
             y: min(max(position.y, displayBounds.minY), displayBounds.maxY - 1)
         )
+    }
+
+    /// The host time of the same picture can differ by rounding.
+    private static func isPlace(_ place: Place, notAfter time: TimeInterval) -> Bool {
+        place.time <= time + 1e-6
     }
 
     private static func wholePoints(_ position: CGPoint) -> SIMD2<Int> {

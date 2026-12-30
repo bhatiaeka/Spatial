@@ -41,17 +41,19 @@ extension CaptureError {
     }
 }
 
-/// Why the finger cannot move the cursor although everything looks allowed.
+/// Why the finger cannot move the cursor, or the thumb cannot click, although everything looks allowed.
 enum PointingProblem {
     case trackpadHidden
     case trackpadWatchTurnedOff
     case movementBlocked
+    case clickFailed
 
     var message: String {
         switch self {
         case .trackpadHidden: "Pointing is off: allow Input Monitoring in System Settings, Privacy & Security."
         case .trackpadWatchTurnedOff: "Pointing is off: macOS stopped showing the trackpad. Turn tracking off and on."
         case .movementBlocked: "Pointing was blocked by macOS. Check Accessibility below."
+        case .clickFailed: "macOS could not make the last click. Reopen SpatialGesture if this stays."
         }
     }
 }

@@ -14,6 +14,7 @@ struct AppModelTests {
     private let settings = InMemorySettings()
     private let trackpad = SimulatedTrackpad()
     private let cursor = BlockableCursor()
+    private let source = FakeHandFrameSource()
 
     init() {
         engine = GestureEngine(config: GestureConfig(), pageScroller: recorder, pageZoomer: ZoomRecorder())
@@ -128,15 +129,73 @@ struct AppModelTests {
         #expect(await eventually { model.pointingProblem == nil })
     }
 
+    // MARK: Clicking
+
+    /// The whole way from the camera to the click.
+    @Test func aTapInACodingAppClicksOnlyWithTheToggleOn() async {
+        let mac = SimulatedMac()
+        mac.windows.setOwner(.codingApp)
+        let model = makeModel(with: mac)
+        model.start()
+        #expect(await eventually { model.engineState == .idle })
+        sendTap(from: mac)
+        #expect(await eventually { mac.windows.questionCount == 1 })
+
+        let stopCount = mac.scrolls.stopCount
+        model.areCodingAppGesturesEnabled = true
+        #expect(await eventually { mac.scrolls.stopCount == stopCount + 1 })
+        sendTap(from: mac)
+        #expect(await eventually { mac.clicks.releaseCount == 1 })
+        #expect(mac.clicks.places.count == 1)
+    }
+
+    /// Found by the regular check, which runs every two seconds.
+    @Test func theMenuSaysThatAClickFailed() async throws {
+        let mac = SimulatedMac()
+        mac.clicks.setBroken(true)
+        settings.set(true, forKey: "isCodingAppScrollingEnabled")
+        mac.windows.setOwner(.codingApp)
+        let model = makeModel(with: mac)
+        model.start()
+        #expect(await eventually { model.engineState == .idle })
+        sendTap(from: mac)
+        #expect(await eventually { mac.clicker.hasLatestClickFailed })
+        try await Task.sleep(for: .seconds(1))
+        #expect(await eventually { model.pointingProblem == .clickFailed })
+    }
+
+    /// Points for long enough and taps.
+    private func sendTap(from mac: SimulatedMac) {
+        for picture in 0..<60 {
+            // Closest in the fourth of the last seven pictures.
+            let distance = picture < 53 ? 1 : 1 - 0.8 * sin(.pi * Double(picture - 52) / 8)
+            source.picturesContinuation.yield(mac.picture(of: pointingHand.with { $0.thumb *= distance }))
+            mac.pauseCamera(for: SimulatedMac.secondsPerPicture)
+        }
+    }
+
+    private func makeModel(with mac: SimulatedMac) -> AppModel {
+        makeModel(engine: mac.engine, cursor: mac.animator, clicker: mac.clicker)
+    }
+
     private func makeModel(granted: Set<Permission> = Set(Permission.allCases)) -> AppModel {
-        let source = FakeHandFrameSource()
-        return AppModel(
+        makeModel(engine: engine, cursor: cursor, clicker: SimulatedMac().clicker, granted: granted)
+    }
+
+    private func makeModel(
+        engine: GestureEngine,
+        cursor: any CursorMoving,
+        clicker: TapClicker,
+        granted: Set<Permission> = Set(Permission.allCases)
+    ) -> AppModel {
+        AppModel(
             engine: engine,
             handFrameSource: source,
             capture: CaptureController(config: GestureConfig(), source: source, requestCameraAccess: { true }),
             typingMonitor: SilentTypingMonitor(),
             realPointerMonitor: trackpad,
             cursor: cursor,
+            clicker: clicker,
             interruptionMonitor: SilentInterruptionMonitor(),
             frontmostAppMonitor: frontmostAppMonitor,
             permissions: FixedPermissions(granted: granted),

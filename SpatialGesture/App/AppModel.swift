@@ -34,6 +34,7 @@ final class AppModel {
     var areCodingAppGesturesEnabled: Bool {
         didSet {
             settings.set(areCodingAppGesturesEnabled, forKey: Self.codingAppGesturesEnabledKey)
+            clicker.setCodingAppsAllowed(areCodingAppGesturesEnabled)
             sendAppContext()
         }
     }
@@ -60,6 +61,7 @@ final class AppModel {
     private let typingMonitor: any TypingMonitoring
     private let realPointerMonitor: any RealPointerMonitoring
     private let cursor: any CursorMoving
+    private let clicker: TapClicker
     private let interruptionMonitor: any CaptureInterruptionMonitoring
     private let frontmostAppMonitor: any FrontmostAppMonitoring
     private let permissions: any PermissionChecking
@@ -79,6 +81,7 @@ final class AppModel {
         typingMonitor: any TypingMonitoring,
         realPointerMonitor: any RealPointerMonitoring,
         cursor: any CursorMoving,
+        clicker: TapClicker,
         interruptionMonitor: any CaptureInterruptionMonitoring,
         frontmostAppMonitor: any FrontmostAppMonitoring,
         permissions: any PermissionChecking,
@@ -91,6 +94,7 @@ final class AppModel {
         self.typingMonitor = typingMonitor
         self.realPointerMonitor = realPointerMonitor
         self.cursor = cursor
+        self.clicker = clicker
         self.interruptionMonitor = interruptionMonitor
         self.frontmostAppMonitor = frontmostAppMonitor
         self.permissions = permissions
@@ -106,14 +110,15 @@ final class AppModel {
         areCodingAppGesturesEnabled = settings.bool(forKey: Self.codingAppGesturesEnabledKey)
         (engineEvents, engineEventsContinuation) = AsyncStream.makeStream()
         (hudReadings, hudReadingsContinuation) = AsyncStream.makeStream(bufferingPolicy: .bufferingNewest(1))
+        clicker.setCodingAppsAllowed(areCodingAppGesturesEnabled)
     }
 
     func start() {
         Task { await followEngineStates() }
         Task { await followFrontmostApp() }
         Task { await checkPeriodically() }
-        Task { [handFrameSource, engine, hudReadingsContinuation] in
-            await Self.feedPictures(from: handFrameSource, to: engine, andHUD: hudReadingsContinuation)
+        Task { [handFrameSource, engine, clicker, hudReadingsContinuation] in
+            await Self.feedPictures(from: handFrameSource, to: engine, clicker, andHUD: hudReadingsContinuation)
         }
         Task { [hudReadings, hud] in
             for await reading in hudReadings { hud.show(reading) }
@@ -143,11 +148,13 @@ final class AppModel {
     private static func feedPictures(
         from source: any HandFrameSource,
         to engine: GestureEngine,
+        _ clicker: TapClicker,
         andHUD hudReadings: AsyncStream<HandReading>.Continuation
     ) async {
         for await picture in source.pictures {
-            await engine.handle(.picture(picture))
+            let activeGesture = await engine.handle(picture)
             hudReadings.yield(picture.reading)
+            await clicker.watch(picture, activeGesture: activeGesture)
         }
     }
 
@@ -191,7 +198,8 @@ final class AppModel {
         case .unavailable(.turnedOffBySystem): .trackpadWatchTurnedOff
         // The menu shows both causes already: tracking is off, or Accessibility is not allowed.
         case .unavailable(.notWatching): nil
-        case .free, .inUse: cursor.isBlocked ? .movementBlocked : nil
+        case .free, .inUse:
+            if cursor.isBlocked { .movementBlocked } else if clicker.hasLatestClickFailed { .clickFailed } else { nil }
         }
         if problem != pointingProblem {
             pointingProblem = problem

@@ -18,7 +18,7 @@ struct PointingPose: Sendable {
     /// points.
     private let indexStraightness: Double?
     private let thumbToFingertip: Double?
-    private let thumbToKnuckle: Double?
+    let thumbToKnuckle: Double?
     /// The thumb tip as seen from the index knuckle: to either side of the hand, and along it towards the fingers.
     let thumbToSide: Double?
     private let thumbAlongHand: Double?

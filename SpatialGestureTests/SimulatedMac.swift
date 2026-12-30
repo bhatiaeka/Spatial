@@ -19,26 +19,35 @@ final class SimulatedMac {
     let trackpad: SimulatedTrackpad
     let scrolls = ScrollRecorder()
     let zooms = ZoomRecorder()
+    let windows = SimulatedWindows()
+    let clicks = SimulatedClicks()
     let animator: CursorAnimator
     let engine: GestureEngine
+    let clicker: TapClicker
+    /// The app's.
+    let clock: SimulatedClock
     var noise = 0.0
     /// When the next picture is taken.
     private(set) var time: TimeInterval = 100
     /// With the time of the picture.
     private(set) var timedEvents: [(event: Event, time: TimeInterval)] = []
 
-    private let clock: SimulatedClock
     private let wayBack: WayBackRecorder
     private var builder = HandFrameBuilder(
         filterParameters: GestureConfig().smoothing,
         maximumGapSeconds: GestureConfig().maxReadingGapSeconds
     )
-    private var random = SeededRandom(seed: 1)
+    private var random: SeededRandom
     private var hasStarted = false
 
-    init(cursor: SimulatedCursor = SimulatedCursor(), trackpad: SimulatedTrackpad = SimulatedTrackpad()) {
+    init(
+        cursor: SimulatedCursor = SimulatedCursor(),
+        trackpad: SimulatedTrackpad = SimulatedTrackpad(),
+        seed: UInt64 = 1
+    ) {
         self.cursor = cursor
         self.trackpad = trackpad
+        random = SeededRandom(seed: seed)
         let clock = SimulatedClock(100)
         self.clock = clock
         animator = CursorAnimator(
@@ -50,6 +59,13 @@ final class SimulatedMac {
         )
         wayBack = WayBackRecorder(cursor: animator)
         engine = GestureEngine(config: GestureConfig(), pageScroller: scrolls, pageZoomer: zooms, cursor: wayBack)
+        clicker = TapClicker(
+            config: KnuckleTapConfig(),
+            cursor: animator,
+            windows: windows,
+            clicks: clicks,
+            now: { clock.time }
+        )
     }
 
     /// Holds the pose until pointing has begun.
@@ -105,6 +121,19 @@ final class SimulatedMac {
         await show(for: seconds) { _ in hand }
     }
 
+    /// A quick tap of the thumb. `change` gets how much of it is over, from 0 to 1, for what else the hand does.
+    func tapKnuckle(
+        with hand: SimulatedHand = pointingHand,
+        _ change: (Double, inout SimulatedHand) -> Void = { _, _ in }
+    ) async {
+        await show(for: 0.27) { time in
+            hand.with {
+                $0.thumb *= 1 - 0.8 * sin(.pi * time / 0.27)
+                change(time / 0.27, &$0)
+            }
+        }
+    }
+
     func pauseCamera(for seconds: TimeInterval) {
         time += seconds
     }
@@ -115,7 +144,12 @@ final class SimulatedMac {
 
     func handle(_ event: EngineEvent) async {
         let wasPointing = await engine.pointing.isPointing
-        await engine.handle(event)
+        if case .picture(let picture) = event {
+            let activeGesture = await engine.handle(picture)
+            await clicker.watch(picture, activeGesture: activeGesture)
+        } else {
+            await engine.handle(event)
+        }
         let isPointing = await engine.pointing.isPointing
         guard wasPointing != isPointing else { return }
         if isPointing {

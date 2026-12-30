@@ -77,6 +77,11 @@
 			path = Pointing;
 			sourceTree = "<group>";
 		};
+		5A0100000000000000000009 /* Clicking */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = Clicking;
+			sourceTree = "<group>";
+		};
 		5A0100000000000000000014 /* SpatialGestureTests */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			path = SpatialGestureTests;
@@ -141,6 +146,7 @@
 				5A0100000000000000000003 /* Landmarks */,
 				5A0100000000000000000004 /* Engine */,
 				5A0100000000000000000008 /* Pointing */,
+				5A0100000000000000000009 /* Clicking */,
 				5A0100000000000000000005 /* SystemEvents */,
 				5A0100000000000000000006 /* MenuBar */,
 				5A0100000000000000000007 /* HUD */,
@@ -175,6 +181,7 @@
 				5A0100000000000000000003 /* Landmarks */,
 				5A0100000000000000000004 /* Engine */,
 				5A0100000000000000000008 /* Pointing */,
+				5A0100000000000000000009 /* Clicking */,
 				5A0100000000000000000005 /* SystemEvents */,
 				5A0100000000000000000006 /* MenuBar */,
 				5A0100000000000000000007 /* HUD */,
@@ -202,6 +209,7 @@
 				5A0100000000000000000003 /* Landmarks */,
 				5A0100000000000000000004 /* Engine */,
 				5A0100000000000000000008 /* Pointing */,
+				5A0100000000000000000009 /* Clicking */,
 				5A0100000000000000000005 /* SystemEvents */,
 				5A0100000000000000000006 /* MenuBar */,
 				5A0100000000000000000007 /* HUD */,

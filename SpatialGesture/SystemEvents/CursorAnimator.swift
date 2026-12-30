@@ -19,8 +19,20 @@ protocol CursorMoving: Sendable {
     var isBlocked: Bool { get }
 }
 
+/// Keeps the cursor in place for a click. Pointing goes on meanwhile.
+protocol CursorHolding: Sendable {
+    /// Where the finger had put the cursor in this picture. `nil` if following had not begun by then or has ended, if
+    /// the real pointer was used since, or if macOS drops the movements.
+    func clickPlace(atHostTime: TimeInterval) -> CGPoint?
+    /// Goes to that place in one step and stays there until `letGo`. False if there is none.
+    func hold(atHostTime: TimeInterval) -> Bool
+    /// False once following has ended or the real pointer was used.
+    var isStillHeld: Bool { get }
+    func letGo()
+}
+
 /// Moves the cursor on every screen refresh. Before every single event it asks whether the real pointer is free (T1).
-final class CursorAnimator: CursorMoving {
+final class CursorAnimator: CursorMoving, CursorHolding {
     private struct State {
         var motion: CursorMotion
         var blockedCheck: BlockedMovementCheck
@@ -98,6 +110,29 @@ final class CursorAnimator: CursorMoving {
 
     var isBlocked: Bool { state.withLock { $0.blockedCheck.isBlocked } }
 
+    func clickPlace(atHostTime time: TimeInterval) -> CGPoint? {
+        state.withLock { clickPlace(atHostTime: time, in: &$0) }
+    }
+
+    func hold(atHostTime time: TimeInterval) -> Bool {
+        state.withLock { state in
+            guard clickPlace(atHostTime: time, in: &state) != nil else { return false }
+            send(state.motion.hold(atPictureTime: time), in: &state)
+            return true
+        }
+    }
+
+    var isStillHeld: Bool {
+        state.withLock { state in
+            stopIfRealPointerWasUsed(&state)
+            return state.motion.isHeld && state.motion.isFollowing
+        }
+    }
+
+    func letGo() {
+        state.withLock { $0.motion.letGo() }
+    }
+
     /// Returns whether the cursor still follows.
     func advance(bySeconds elapsedSeconds: TimeInterval) -> Bool {
         // Sending under the lock means nothing can move once `stop()` has returned.
@@ -106,6 +141,12 @@ final class CursorAnimator: CursorMoving {
             send(state.motion.advance(bySeconds: elapsedSeconds), in: &state)
             return state.motion.isFollowing
         }
+    }
+
+    private func clickPlace(atHostTime time: TimeInterval, in state: inout State) -> CGPoint? {
+        stopIfRealPointerWasUsed(&state)
+        guard !state.blockedCheck.isBlocked else { return nil }
+        return state.motion.place(atPictureTime: time)
     }
 
     private func stopIfRealPointerWasUsed(_ state: inout State) {
