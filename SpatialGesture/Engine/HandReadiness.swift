@@ -54,6 +54,13 @@ struct HandReadiness: Sendable {
         isUpright(frame, in: config.zoom.activeZone)
     }
 
+    /// A pointing hand may sink as low as while zooming, be tilted, and hide its palm.
+    func canKeepPointing(with frame: HandFrame) -> Bool {
+        guard frame.frameLandmarks.isIndexFingerVisible else { return false }
+        guard let palm = frame.frameLandmarks[.middleMCP] else { return true }
+        return palm.y >= config.pointing.lowestPalmHeight
+    }
+
     /// Less strict than arming: fingers tipped forward make the hand look small and often hide the palm.
     /// The palm often sinks to the bottom of the frame when one swipe to the side follows another.
     func canKeepScrolling(with frame: HandFrame, isSwipingSideways: Bool) -> Bool {

@@ -8,10 +8,11 @@ extension EngineState {
         case .armed: "Armed"
         case .activeContinuous(.scroll): "Scrolling"
         case .activeContinuous(.zoom): "Zooming"
+        case .activeContinuous(.point): "Pointing"
         }
     }
 
-    /// The pause only replaces the two states that look as if a scroll or zoom could start.
+    /// The pause only replaces the two states that look as if a gesture could start.
     func title(isScrollPaused: Bool) -> String {
         switch self {
         case .idle, .armed: isScrollPaused ? "Scroll Paused" : title
@@ -36,6 +37,21 @@ extension CaptureError {
         case .noBuiltInCamera: "No built-in camera found."
         case .cameraUnavailable(let reason): "Camera unavailable: \(reason)"
         case .handDetectionFailed(let reason): "Hand detection failed: \(reason)"
+        }
+    }
+}
+
+/// Why the finger cannot move the cursor although everything looks allowed.
+enum PointingProblem {
+    case trackpadHidden
+    case trackpadWatchTurnedOff
+    case movementBlocked
+
+    var message: String {
+        switch self {
+        case .trackpadHidden: "Pointing is off: allow Input Monitoring in System Settings, Privacy & Security."
+        case .trackpadWatchTurnedOff: "Pointing is off: macOS stopped showing the trackpad. Turn tracking off and on."
+        case .movementBlocked: "Pointing was blocked by macOS. Check Accessibility below."
         }
     }
 }

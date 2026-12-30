@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Testing
 
 /// How the frontmost app and the menu toggles reach the engine and the menu bar.
@@ -11,6 +12,8 @@ struct AppModelTests {
     private let engine: GestureEngine
     private let frontmostAppMonitor = FakeFrontmostAppMonitor()
     private let settings = InMemorySettings()
+    private let trackpad = SimulatedTrackpad()
+    private let cursor = BlockableCursor()
 
     init() {
         engine = GestureEngine(config: GestureConfig(), pageScroller: recorder, pageZoomer: ZoomRecorder())
@@ -26,7 +29,7 @@ struct AppModelTests {
         #expect(await stateAfterHoldingThePose(from: 0) == .armed)
 
         let stopCount = recorder.stopCount
-        model.isCodingAppScrollingEnabled = true
+        model.areCodingAppGesturesEnabled = true
         #expect(await eventually { recorder.stopCount == stopCount + 1 })
         #expect(await eventually { model.statusLine == "Armed • Xcode" })
         #expect(await stateAfterHoldingThePose(from: 1) == .activeContinuous(.scroll))
@@ -56,22 +59,87 @@ struct AppModelTests {
 
     @Test func theToggleIsOffAtFirstAndRemembered() {
         let model = makeModel()
-        #expect(!model.isCodingAppScrollingEnabled)
-        model.isCodingAppScrollingEnabled = true
+        #expect(!model.areCodingAppGesturesEnabled)
+        model.areCodingAppGesturesEnabled = true
 
-        #expect(makeModel().isCodingAppScrollingEnabled)
+        #expect(makeModel().areCodingAppGesturesEnabled)
     }
 
-    private func makeModel() -> AppModel {
+    /// The switch had another name when there was only scrolling.
+    @Test func theChoiceForCodingAppsFromAnOlderVersionIsKept() {
+        settings.set(true, forKey: "isCodingAppScrollingEnabled")
+
+        #expect(makeModel().areCodingAppGesturesEnabled)
+    }
+
+    // MARK: The real trackpad
+
+    /// T4: after macOS turned the watching off, tracking off and on must be enough.
+    @Test func theTrackpadIsWatchedWhileTrackingIsOn() async {
+        let model = makeModel()
+        model.start()
+        #expect(await eventually { trackpad.startCount == 1 })
+
+        model.isTrackingEnabled = false
+        #expect(trackpad.state(atHostTime: 0) == .unavailable(.notWatching))
+        model.isTrackingEnabled = true
+        #expect(trackpad.startCount == 2)
+        #expect(trackpad.state(atHostTime: 0) != .unavailable(.notWatching))
+    }
+
+    /// Asking for the trackpad without access could make macOS show a prompt.
+    @Test func theTrackpadIsNotWatchedWithoutAccessibility() async {
+        let model = makeModel(granted: [.camera])
+        model.start()
+        #expect(await eventually { model.grantedPermissions == [.camera] })
+        model.isTrackingEnabled = false
+        model.isTrackingEnabled = true
+
+        #expect(trackpad.startCount == 0)
+        #expect(model.pointingProblem == nil)
+    }
+
+    @Test(arguments: [
+        (PointerMonitorError.notPermitted, PointingProblem.trackpadHidden), (.turnedOffBySystem, .trackpadWatchTurnedOff)
+    ])
+    func theMenuSaysWhyTheTrackpadIsNotSeen(_ error: PointerMonitorError, _ problem: PointingProblem) async {
+        trackpad.setErrorAfterStart(error)
+        let model = makeModel()
+        model.start()
+        #expect(await eventually { model.pointingProblem == problem })
+
+        model.isTrackingEnabled = false
+        #expect(model.pointingProblem == nil)
+    }
+
+    /// Found by the regular check, which runs every two seconds.
+    @Test func theMenuFollowsWhatHappensLater() async throws {
+        trackpad.setErrorAfterStart(.notPermitted)
+        let model = makeModel()
+        model.start()
+        #expect(await eventually { model.pointingProblem == .trackpadHidden })
+        trackpad.setErrorAfterStart(nil)
+        cursor.setBlocked(true)
+        try await Task.sleep(for: .seconds(1))
+        #expect(await eventually { model.pointingProblem == .movementBlocked })
+
+        cursor.setBlocked(false)
+        try await Task.sleep(for: .seconds(1))
+        #expect(await eventually { model.pointingProblem == nil })
+    }
+
+    private func makeModel(granted: Set<Permission> = Set(Permission.allCases)) -> AppModel {
         let source = FakeHandFrameSource()
         return AppModel(
             engine: engine,
             handFrameSource: source,
             capture: CaptureController(config: GestureConfig(), source: source, requestCameraAccess: { true }),
             typingMonitor: SilentTypingMonitor(),
+            realPointerMonitor: trackpad,
+            cursor: cursor,
             interruptionMonitor: SilentInterruptionMonitor(),
             frontmostAppMonitor: frontmostAppMonitor,
-            permissions: GrantedPermissions(),
+            permissions: FixedPermissions(granted: granted),
             hud: HiddenHUD(),
             settings: settings
         )
@@ -104,6 +172,20 @@ private final class FakeFrontmostAppMonitor: FrontmostAppMonitoring {
     }
 }
 
+private final class BlockableCursor: CursorMoving {
+    private let blocked = Mutex(false)
+    var isBlocked: Bool { blocked.withLock { $0 } }
+
+    func setBlocked(_ isBlocked: Bool) {
+        blocked.withLock { $0 = isBlocked }
+    }
+
+    func begin() -> Bool { false }
+    func follow(_ movement: SIMD2<Double>, hostTime: TimeInterval) -> Bool { false }
+    func goBack(toHostTime: TimeInterval) {}
+    func stop() {}
+}
+
 private struct SilentTypingMonitor: TypingMonitoring {
     let keystrokes = AsyncStream<Date> { _ in }
     func start() {}
@@ -113,8 +195,9 @@ private struct SilentInterruptionMonitor: CaptureInterruptionMonitoring {
     let isInterrupted = AsyncStream<Bool> { _ in }
 }
 
-private struct GrantedPermissions: PermissionChecking {
-    func isGranted(_ permission: Permission) -> Bool { true }
+private struct FixedPermissions: PermissionChecking {
+    let granted: Set<Permission>
+    func isGranted(_ permission: Permission) -> Bool { granted.contains(permission) }
     func requestCamera() async -> Bool { true }
     func requestAccessibility() {}
     func openSettings(for permission: Permission) {}

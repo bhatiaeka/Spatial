@@ -1,6 +1,6 @@
 import AVFoundation
 
-/// Turns camera frames into hand readings on the capture queue.
+/// Finds the hand in camera frames on the capture queue.
 ///
 /// Not `Sendable`: AVFoundation calls it on the capture queue, and its owner, `CameraCaptureSession`,
 /// runs on that same queue.
@@ -13,13 +13,16 @@ final class CameraFrameProcessor: NSObject, AVCaptureVideoDataOutputSampleBuffer
     private let detector: HandPoseDetector
     private var frameBuilder: HandFrameBuilder
     private var lastInferenceTime: Date?
-    private let readings: AsyncStream<HandReading>.Continuation
+    /// Only asked for its clock.
+    private let session: AVCaptureSession
+    private let pictures: AsyncStream<CameraPicture>.Continuation
     private let errors: AsyncStream<CaptureError?>.Continuation
     private var isDetectionFailing = false
 
     init(
         config: GestureConfig,
-        readings: AsyncStream<HandReading>.Continuation,
+        session: AVCaptureSession,
+        pictures: AsyncStream<CameraPicture>.Continuation,
         errors: AsyncStream<CaptureError?>.Continuation
     ) {
         inferenceFramesPerSecond = config.idleInferenceFramesPerSecond
@@ -28,7 +31,8 @@ final class CameraFrameProcessor: NSObject, AVCaptureVideoDataOutputSampleBuffer
             filterParameters: config.smoothing,
             maximumGapSeconds: config.maxReadingGapSeconds
         )
-        self.readings = readings
+        self.session = session
+        self.pictures = pictures
         self.errors = errors
     }
 
@@ -41,7 +45,9 @@ final class CameraFrameProcessor: NSObject, AVCaptureVideoDataOutputSampleBuffer
         guard isInferenceDue(at: capturedAt), let imageBuffer = sampleBuffer.imageBuffer else { return }
         lastInferenceTime = capturedAt
 
+        let hostTime = HostClock.seconds(ofPictureAt: sampleBuffer.presentationTimeStamp, on: session.synchronizationClock)
         let frameSize = CVImageBufferGetDisplaySize(imageBuffer)
+        let aspectRatio = frameSize.width / frameSize.height
         do {
             let hand = try detector.detectHand(in: sampleBuffer)
             if isDetectionFailing {
@@ -49,11 +55,15 @@ final class CameraFrameProcessor: NSObject, AVCaptureVideoDataOutputSampleBuffer
                 errors.yield(nil)
             }
             let frame = hand.flatMap {
-                frameBuilder.makeFrame(from: $0, aspectRatio: frameSize.width / frameSize.height, capturedAt: capturedAt)
+                frameBuilder.makeFrame(from: $0, aspectRatio: aspectRatio, capturedAt: capturedAt)
             }
-            readings.yield(frame.map(HandReading.hand) ?? .noHand(at: capturedAt))
+            pictures.yield(CameraPicture(
+                reading: frame.map(HandReading.hand) ?? .noHand(at: capturedAt),
+                hostTime: hostTime,
+                unsmoothed: hand.map { LandmarkNormalizer.frameSpace(fromVision: $0.visionLandmarks, aspectRatio: aspectRatio) }
+            ))
         } catch {
-            readings.yield(.noHand(at: capturedAt))
+            pictures.yield(CameraPicture(reading: .noHand(at: capturedAt), hostTime: hostTime, unsmoothed: nil))
             isDetectionFailing = true
             errors.yield(.handDetectionFailed(reason: error.localizedDescription))
         }

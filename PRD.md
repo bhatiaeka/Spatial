@@ -11,7 +11,7 @@
 ---
 
 ## 2. Explicit Non-Goals (Out of Scope — Do Not Build)
-- **No Cursor / Mouse Pointer Replacement:** Do not map hand position to the macOS mouse cursor.
+- **No mouse replacement** beyond the pointing described in `PRD-cursor-pointing.md`.
 - **No Wrist-Rotation / Dial Gestures (No Air-Dial):** Two-Finger Vertical Scroll is the sole built-in continuous gesture; volume, playback, and other actions are handled via custom gestures.
 - **No Cloud, Telemetry, or Network Calls:** 100% local on-device execution; zero analytics, accounts, or network sockets.
 - **No iPhone / Multi-Camera Streaming in V1:** Target `AVCaptureDevice.default(for: .video)` (standard macOS camera input only).
@@ -103,7 +103,7 @@ Model the engine lifecycle using an explicit Swift enum `EngineState`, with all 
   - **Default (Blanket Scrolling Across macOS):** Two-Finger Vertical Scroll and all custom gestures are active across all standard apps (browsers, Preview, Spotify, Finder, Slack, Notes, etc.).
   - **Coding / Terminal Apps** (`com.apple.dt.Xcode`, `com.microsoft.VSCode`, `com.todesktop.230313mzl4w4u92` [Cursor], `com.apple.Terminal`, `com.googlecode.iterm2`):
     - Two-Finger Vertical Scroll is **paused by default** to prevent accidental viewport jumps while coding; custom gestures remain active.
-    - User can override this anytime via the **Enable Scrolling in Coding Apps** toggle in the menu bar.
+    - User can override this anytime via the **Enable Gestures in Coding Apps** toggle in the menu bar.
 
 ### FR-6: Menu-Bar UI & Toggleable Wireframe HUD
 - **Menu Bar (`MenuBarExtra`, `LSUIElement = true`):**
@@ -112,7 +112,7 @@ Model the engine lifecycle using an explicit Swift enum `EngineState`, with all 
   - Toggles:
     - **Enable Tracking** (turns `AVCaptureSession` on/off).
     - **Show Wireframe HUD** (shows/hides the 60 FPS overlay; custom gestures and scrolling continue working when hidden).
-    - **Enable Scrolling in Coding Apps** (overrides the Coding/Terminal scroll pause).
+    - **Enable Gestures in Coding Apps** (overrides the Coding/Terminal scroll pause).
   - Button: **Manage & Record Custom Gestures...** (opens the compact SwiftUI manager window with action picker, 2-take recording/verification flow, sensitivity selector, live match score readout, and delete controls).
   - Permission status indicators with direct deep links to System Settings (**Camera**, **Accessibility**, and **Input Monitoring** if applicable), plus **Quit**.
 - **Wireframe HUD Overlay:**
@@ -138,7 +138,7 @@ Model the engine lifecycle using an explicit Swift enum `EngineState`, with all 
 - **Deliverables:** Two-Finger Vertical Scroll (geometric curl metric + deadzone + 100 ms exit hysteresis), `CGEvent` scroll wheel injection, Accessibility permission checker with System Settings deep link, and `NSWorkspace` Coding/Terminal scroll pause with menu-bar override toggle.
 - **Acceptance Criteria:**
   - Two-Finger Vertical Scroll smoothly scrolls across Safari, Preview, Spotify, and Finder without stuttering across brief landmark flickers.
-  - Switching to Xcode, VS Code, Cursor, or Terminal automatically pauses scrolling (reflected in the menu-bar badge) unless **Enable Scrolling in Coding Apps** is toggled on.
+  - Switching to Xcode, VS Code, Cursor, or Terminal automatically pauses scrolling (reflected in the menu-bar badge) unless **Enable Gestures in Coding Apps** is toggled on.
 
 ### Milestone 3: Two-Take Verified Custom Gesture Recorder & Matcher
 - **Deliverables:** **Manage & Record Custom Gestures...** window, 2-take recording/verification flow with 3-second countdowns and threshold auto-calibration, motion-energy trimming, static pose vs. dynamic DTW classification, JSON persistence, rolling ring-buffer matcher with Strict/Balanced/Loose sensitivity + live score readout, and action runner (one-click System Media presets, press-to-capture Keyboard Shortcuts, URL/Apple Shortcuts, AppleScript/shell).
@@ -156,7 +156,7 @@ These override the sections above where they differ.
 - **Camera choice (Section 2):** built-in camera only, never a Continuity Camera iPhone. Center Stage is disabled and Reactions gestures default to off, because both alter the frame.
 - **HUD placement (FR-6):** a 320 x 180 pt corner preview, bottom-right above the Dock on the active screen, instead of spanning the screen. It shows the camera's whole view uncropped, with the brackets, wireframe and status pill inside it.
 - **Typing suppression (FR-2):** blocks gesture evaluation only. Landmark detection keeps running so the HUD can draw the amber wireframe.
-- **Permissions (Section 3):** Accessibility is needed from Milestone 1 for typing detection. Input Monitoring is not used.
+- **Permissions (Section 3):** Accessibility is needed from Milestone 1 for typing detection. Typing detection does not use Input Monitoring. Watching the trackpad for cursor pointing can need Input Monitoring too: without that view, pointing stays off and the menu says so. Whether Accessibility alone is enough for it has not been checked yet.
 - **Smoothing order (FR-1):** One Euro filtering runs in aspect-corrected frame space, before wrist translation and scaling. Each `HandFrame` carries both frame-space and normalized landmarks, because the wrist is always at the origin in normalized space.
 - **Single hand (Section 2):** the tracked hand is the one Vision returns. Smoothing resets when the hand switches.
 - **Active zone test (FR-2):** the middle knuckle (`middleMCP`) decides whether the hand is inside the ROI.
@@ -172,7 +172,7 @@ These override the sections above where they differ.
 - **Smoothness and glide (FR-3):** the page moves on every screen refresh. After a swipe it glides on and slows down within about a second. The glide starts at a speed that grows with the square of the finger's speed, up to 4,000 points per second, so a small gentle swipe moves the page a little and a big fast one about a screen. A slow move stops with the finger. Swipes the same way within 0.5 seconds of each other build up speed: each glides 35% faster than the first would alone, up to 2.5 times, or 10,000 points per second. A keystroke, turning tracking off or an interruption stops it at once.
 - **Scroll pose (FR-3):** a finger between 1.05 and 1.15, or with an undetected joint, is unclear and cannot start a scroll. The exception is the middle finger while the fingertips are at the top edge of the picture, where it is often cut off. The 150 ms hold and the 200 ms arming dwell overlap.
 - **Scroll exit (FR-3):** fingers tipped forward hide the pose, so scrolling goes on for up to 2.5 seconds without seeing it. Curling the index finger, or extending the ring and little fingers, ends it after 0.7 seconds instead of 100 ms, because the fingers can stay bent almost that long between two swipes. While going back, curling the hand to stop can therefore count as one more drop. Losing the hand ends it after 350 ms, because a fast swipe blurs the fingertip for up to 0.3 seconds.
-- **Interrupted scrolls (FR-2, FR-5):** a keystroke, a change of frontmost app or a change of the **Enable Scrolling in Coding Apps** toggle stops a scroll and its glide at once. After an app or toggle change the pose must be held for 150 ms again.
+- **Interrupted scrolls (FR-2, FR-5):** a keystroke, a change of frontmost app or a change of the **Enable Gestures in Coding Apps** toggle stops a scroll and its glide at once. After an app or toggle change the pose must be held for 150 ms again.
 - **Scroll target (FR-3, FR-5):** macOS sends scroll events to the window under the pointer, while the coding-app pause follows the frontmost app. With a normal app in front, a coding app's window under the pointer still scrolls.
 - **Sideways scroll (Sections 2 and 5):** the two-finger pose also scrolls sideways, added before Milestone 3. It moves the page like two fingers on a trackpad and never goes back or forward, or changes a tab or desktop. The scroll events carry no phases for that reason, because browsers go back or forward on sideways scrolls that have them. Speed and glide are those of scrolling up and down, except that swipes in a row do not build up speed. `.activeContinuous(.verticalScroll)` is now `.activeContinuous(.scroll)` and covers both directions. Confirmed by the user on the real camera.
 - **Sideways direction:** the page goes where the fingers go. Fingers moving from left to right show what is further left, which the user calls swiping left. Fingers moving from right to left show what is further right, which the user calls swiping right.
@@ -190,8 +190,9 @@ These override the sections above where they differ.
 - **Zoom event (Section 3):** macOS has no documented way to send a trackpad zoom. The user chose the smooth zoom after being told so. The app sends a `CGEvent` of type 29 with integer field 110 = 8, integer field 132 = phase (1 began, 2 changed, 4 ended) and double field 113 = magnification of the step. A macOS update can break it; a test checks that AppKit still reads the event as a zoom. It goes to the app in front, while scroll events go to the window under the pointer.
 - **Zoom limits of apps:** Chrome ignores the first 1.5 times of every separate zoom, and cannot pinch below 100%. Strokes less than half a second apart are therefore sent as one zoom, which crosses that threshold only once.
 - **Scroll and zoom together:** the gesture that starts last ends the other. A zoom takes over from a scroll once its start has been held for 120 ms. A scroll that has already ended glides on until the zoom moves the page, because closing the hand after a swipe can look like a zoom start. A scroll takes over from a zoom once the two-finger pose has been held for 60 ms instead of 150 ms, because the user's first swipe after a zoom can come 70 ms after the pose. Scrolling that does not follow a zoom keeps the full hold. In the Milestone 2 recordings none of this changes any scroll movement.
-- **What stops a zoom (FR-2, FR-5):** the same as a scroll: a keystroke, turning tracking off, an interruption, or a change of app or toggle. Zoom also pauses in coding apps and follows **Enable Scrolling in Coding Apps**.
-- **Scroll pause badge (FR-6):** `Scroll Paused` replaces `Idle` and `Armed` in the menu while a coding app is in front and **Enable Scrolling in Coding Apps** is off.
+- **What stops a zoom (FR-2, FR-5):** the same as a scroll: a keystroke, turning tracking off, an interruption, or a change of app or toggle. Zoom also pauses in coding apps and follows **Enable Gestures in Coding Apps**.
+- **Scroll pause badge (FR-6):** `Scroll Paused` replaces `Idle` and `Armed` in the menu while a coding app is in front and **Enable Gestures in Coding Apps** is off.
+- **Cursor pointing (Sections 2 and 5):** a third built-in continuous gesture, added before Milestone 3. The cursor follows the raised index finger. `PRD-cursor-pointing.md` has its requirements, results and phases. It changes two things here: a zoom out also needs the thumb out to the side, because a long index finger is far from a resting thumb too, and **Enable Scrolling in Coding Apps** is now called **Enable Gestures in Coding Apps**, because it covers all three gestures.
 - **Identity:** bundle ID `com.spatialgesture.app`, team `JUL6YYVAYM`, Apple Development certificate for development builds.
 
 ### To settle before Milestone 3

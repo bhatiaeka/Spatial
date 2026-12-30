@@ -5,10 +5,13 @@ struct MenuBarContent: View {
 
     var body: some View {
         Text(model.statusLine)
+        if let pointingProblem = model.pointingProblem {
+            Text(pointingProblem.message)
+        }
         Divider()
         Toggle("Enable Tracking", isOn: $model.isTrackingEnabled)
         Toggle("Show Wireframe HUD", isOn: $model.isHUDVisible)
-        Toggle("Enable Scrolling in Coding Apps", isOn: $model.isCodingAppScrollingEnabled)
+        Toggle("Enable Gestures in Coding Apps", isOn: $model.areCodingAppGesturesEnabled)
         Divider()
         ForEach(Permission.allCases, id: \.self) { permission in
             Button("\(permission.title): \(model.grantedPermissions.contains(permission) ? "Allowed" : "Not Allowed")…") {

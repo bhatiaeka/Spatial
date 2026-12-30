@@ -35,6 +35,9 @@ struct TwoFingerScrollRecognizer: Sendable {
         return session.sidewaysSwipes.isSwiping(at: time)
     }
 
+    /// The hand is then in use already, as while zooming, so a scroll starts as soon.
+    var isPointing = false
+
     private let config: GestureConfig
     private var phase: Phase = .waiting
 
@@ -50,7 +53,8 @@ struct TwoFingerScrollRecognizer: Sendable {
     /// starts once it is.
     mutating func update(with hand: HandFrame?, at time: Date, isArmed: Bool, isZooming: Bool) -> PageMovement {
         guard case .scrolling(var session) = phase else {
-            let entrySeconds = isZooming ? config.scroll.entrySecondsWhileZooming : config.scroll.entrySeconds
+            let isInUse = isZooming || isPointing
+            let entrySeconds = isInUse ? config.scroll.entrySecondsWhileInUse : config.scroll.entrySeconds
             updateEntry(with: hand, at: time, isArmed: isArmed, entrySeconds: entrySeconds)
             return PageMovement()
         }
@@ -169,7 +173,8 @@ struct TwoFingerScrollRecognizer: Sendable {
               fingerExtension(of: .little, in: landmarks) == .curled else { return false }
         return switch fingerExtension(of: .middle, in: landmarks) {
         case .extended: true
-        case .unclear: isCutOffByFrameTop(hand)
+        // One raised finger at the top of the frame is pointing, unless the middle finger is clearly up too.
+        case .unclear: !isPointing && isCutOffByFrameTop(hand)
         case .curled: false
         }
     }

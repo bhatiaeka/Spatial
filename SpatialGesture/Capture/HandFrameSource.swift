@@ -5,9 +5,9 @@ enum CaptureError: Error, Equatable, Sendable {
     case handDetectionFailed(reason: String)
 }
 
-/// Produces hand readings from a camera. Capture is off until `start()` succeeds.
+/// Hands on the pictures of a camera, with the hand found in each. Capture is off until `start()` succeeds.
 protocol HandFrameSource: Sendable {
-    var readings: AsyncStream<HandReading> { get }
+    var pictures: AsyncStream<CameraPicture> { get }
     /// Problems that appear after capture has started, and `nil` once hand detection works again.
     var errors: AsyncStream<CaptureError?> { get }
 

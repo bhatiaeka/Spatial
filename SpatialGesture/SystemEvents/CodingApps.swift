@@ -8,7 +8,7 @@ extension FrontmostApp {
         "com.googlecode.iterm2"
     ]
 
-    /// Whether an accidental scroll would be disruptive here, so scrolling is off unless the user turns it on.
+    /// Whether an accidental gesture would be disruptive here, so gestures are off unless the user turns them on.
     var isCodingApp: Bool {
         bundleIdentifier.map(Self.codingBundleIdentifiers.contains) ?? false
     }

@@ -3,7 +3,7 @@ import AVFoundation
 /// Owns the camera. The actor runs on the capture queue, so session changes and per-frame work
 /// never overlap and never touch the main thread.
 actor CameraCaptureSession: HandFrameSource {
-    nonisolated let readings: AsyncStream<HandReading>
+    nonisolated let pictures: AsyncStream<CameraPicture>
     nonisolated let errors: AsyncStream<CaptureError?>
     nonisolated var unownedExecutor: UnownedSerialExecutor { captureQueue.asUnownedSerialExecutor() }
 
@@ -18,14 +18,15 @@ actor CameraCaptureSession: HandFrameSource {
 
     init(camera: AVCaptureDevice?, config: GestureConfig) {
         self.camera = camera
-        let (readings, readingsContinuation) = AsyncStream<HandReading>.makeStream(bufferingPolicy: .bufferingNewest(1))
+        let (pictures, picturesContinuation) = AsyncStream<CameraPicture>.makeStream(bufferingPolicy: .bufferingNewest(1))
         let (errors, errorsContinuation) = AsyncStream<CaptureError?>.makeStream(bufferingPolicy: .bufferingNewest(1))
-        self.readings = readings
+        self.pictures = pictures
         self.errors = errors
         self.errorsContinuation = errorsContinuation
         frameProcessor = CameraFrameProcessor(
             config: config,
-            readings: readingsContinuation,
+            session: session,
+            pictures: picturesContinuation,
             errors: errorsContinuation
         )
     }

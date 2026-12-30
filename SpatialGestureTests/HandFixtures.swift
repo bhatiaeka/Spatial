@@ -81,6 +81,33 @@ func makeFingerLandmarks(_ fingerRatios: FingerRatios, fingertipDistance: Double
     return landmarks
 }
 
+extension EngineEvent {
+    /// A camera picture for scrolling and zooming alone. Pointing never starts from it, because it also needs the
+    /// joints before smoothing.
+    static func handReading(_ reading: HandReading) -> EngineEvent {
+        .picture(CameraPicture(
+            reading: reading,
+            hostTime: reading.capturedAt.timeIntervalSinceReferenceDate,
+            unsmoothed: nil
+        ))
+    }
+}
+
+extension GestureEngine {
+    /// For tests of scrolling and zooming.
+    init(config: GestureConfig, pageScroller: any PageScrolling, pageZoomer: any PageZooming) {
+        self.init(config: config, pageScroller: pageScroller, pageZoomer: pageZoomer, cursor: UnusedCursor())
+    }
+}
+
+private struct UnusedCursor: CursorMoving {
+    let isBlocked = false
+    func begin() -> Bool { false }
+    func follow(_ movement: SIMD2<Double>, hostTime: TimeInterval) -> Bool { false }
+    func goBack(toHostTime: TimeInterval) {}
+    func stop() {}
+}
+
 /// Records scrolls instead of moving a page.
 final class ScrollRecorder: PageScrolling {
     private let movements = Mutex<[PageMovement]>([])
@@ -135,6 +162,8 @@ final class ZoomRecorder: PageZooming {
     /// Without the glides.
     var totalFactor: Double { exp(movements.withLock { $0.reduce(0) { $0 + $1.logFactor } }) }
     var fastestGlide: Double { movements.withLock { $0.map(\.glideLogFactorPerSecond).max() ?? 0 } }
+    /// Positive when zooming in, in the order they came.
+    var logFactors: [Double] { movements.withLock { $0.map(\.logFactor) } }
     var stopCount: Int { recordedStops.withLock { $0 } }
 
     func follow(_ movement: ZoomMovement) {

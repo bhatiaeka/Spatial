@@ -8,11 +8,18 @@ struct SpatialGestureApp: App {
         let config = GestureConfig()
         let permissions = SystemPermissions()
         let handFrameSource = CameraCaptureSession(camera: BuiltInCamera.find(), config: config)
+        let realPointerMonitor = RealPointerMonitor(config: config.pointing)
+        let cursor = CursorAnimator(
+            config: config.pointing,
+            injector: CursorInjector(),
+            realPointer: realPointerMonitor
+        )
         let model = AppModel(
             engine: GestureEngine(
                 config: config,
                 pageScroller: ScrollAnimator(config: config, injector: ScrollInjector()),
-                pageZoomer: ZoomAnimator(config: config, injector: ZoomInjector())
+                pageZoomer: ZoomAnimator(config: config, injector: ZoomInjector()),
+                cursor: cursor
             ),
             handFrameSource: handFrameSource,
             capture: CaptureController(
@@ -21,6 +28,8 @@ struct SpatialGestureApp: App {
                 requestCameraAccess: permissions.requestCamera
             ),
             typingMonitor: TypingMonitor(),
+            realPointerMonitor: realPointerMonitor,
+            cursor: cursor,
             interruptionMonitor: CaptureInterruptionMonitor(camera: BuiltInCamera.find()),
             frontmostAppMonitor: FrontmostAppMonitor(),
             permissions: permissions,

@@ -18,4 +18,13 @@ struct CaptureTimeTests {
 
         #expect((0.079...0.5).contains(ageSeconds))
     }
+
+    @Test func pointingCountsOnTheHostClock() {
+        let clock = CMClockGetHostTimeClock()
+        let takenAt = clock.time
+
+        #expect(HostClock.seconds(ofPictureAt: takenAt, on: clock) == takenAt.seconds)
+        #expect(HostClock.seconds(ofPictureAt: takenAt, on: nil) == takenAt.seconds)
+        #expect((0...0.5).contains(HostClock.now - takenAt.seconds))
+    }
 }

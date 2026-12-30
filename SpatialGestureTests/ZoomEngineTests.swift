@@ -42,8 +42,8 @@ struct ZoomEngineTests {
         (EngineEvent.keystroke(at: testStart.addingTimeInterval(0.51)), EngineState.suppressedByTyping(until: testStart.addingTimeInterval(2.01))),
         (.trackingDisabled, .pausedByUser),
         (.interruptionBegan, .interrupted),
-        (.appContextChanged(arePageGesturesPaused: false), .armed),
-        (.appContextChanged(arePageGesturesPaused: true), .armed)
+        (.appContextChanged(areGesturesPaused: false), .armed),
+        (.appContextChanged(areGesturesPaused: true), .armed)
     ])
     func everythingThatStopsAScrollStopsAZoomAtOnce(event: EngineEvent, expected: EngineState) async {
         await startZooming()
@@ -79,7 +79,7 @@ struct ZoomEngineTests {
 
     @Test func aPinchDoesNothingWhileACodingAppIsInFront() async {
         await engine.handle(.trackingEnabled(at: testStart))
-        await engine.handle(.appContextChanged(arePageGesturesPaused: true))
+        await engine.handle(.appContextChanged(areGesturesPaused: true))
         await pinch(at: 0.1, from: 0, to: 0.5)
         await pinch(at: 2, from: 0.51, to: 1)
 

@@ -16,6 +16,7 @@ struct GestureConfig: Sendable {
     var fingerExtension = FingerExtensionThresholds(extendedAboveRatio: 1.15, curledBelowRatio: 1.05)
     var scroll = ScrollConfig()
     var zoom = ZoomConfig()
+    var pointing = PointingConfig()
 
     /// A longer silence from the camera breaks continuity: the hand must arm again and the smoothing starts over.
     /// At 15 FPS, one dropped frame leaves 0.13 s.
@@ -35,9 +36,9 @@ struct GestureConfig: Sendable {
 struct ScrollConfig: Sendable {
     /// How long the two-finger pose must be held to start scrolling.
     var entrySeconds: TimeInterval = 0.15
-    /// The same while zooming, when the hand is already in use. In recordings the first swipe after a zoom came
-    /// 0.07 s after the pose.
-    var entrySecondsWhileZooming: TimeInterval = 0.06
+    /// The same while zooming or pointing, when the hand is already in use. In recordings the first swipe after a zoom
+    /// came 0.07 s after the pose.
+    var entrySecondsWhileInUse: TimeInterval = 0.06
     /// How long another pose must be seen to end scrolling. Fingers often stay bent between two swipes,
     /// for up to 0.67 s in recordings.
     var exitSeconds: TimeInterval = 0.7
@@ -158,7 +159,7 @@ struct ZoomConfig: Sendable {
     /// Fingertips must come this close at least once to start zooming in. Touching ones came within 0.13 in
     /// recordings, and those of a fist that opened into the two-finger pose only within 0.19.
     var maxClosestTouchDistance = 0.17
-    /// Fingertips this far apart start zooming out. A full spread is about 2.
+    /// Fingertips this far apart start zooming out if the thumb is out to the side, too. A full spread is about 2.
     var minApartDistance = 1.2
     /// How long the starting position must be held. In recordings a touch right after a scroll lasted only 0.13 s,
     /// while 0.1 s let bent fingers interrupt a scroll.

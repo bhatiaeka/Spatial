@@ -1,5 +1,5 @@
 actor FakeHandFrameSource: HandFrameSource {
-    nonisolated let readings = AsyncStream<HandReading> { _ in }
+    nonisolated let pictures = AsyncStream<CameraPicture> { _ in }
     nonisolated let errors: AsyncStream<CaptureError?>
     nonisolated let errorsContinuation: AsyncStream<CaptureError?>.Continuation
 

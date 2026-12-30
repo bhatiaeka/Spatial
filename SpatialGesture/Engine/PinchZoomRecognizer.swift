@@ -11,6 +11,8 @@ struct PinchZoomRecognizer: Sendable {
         /// In frame heights, like the hand length.
         let palmHeight: Double
         let handLength: Double
+        /// In hand lengths of this picture.
+        let pose: PointingPose
         let indexFinger: FingerExtension
         /// A touch can look like this too, but only briefly.
         let isFist: Bool
@@ -38,23 +40,38 @@ struct PinchZoomRecognizer: Sendable {
         if case .zooming = phase { true } else { false }
     }
 
+    var recentPointing = RecentPointing.none
+
     private let config: GestureConfig
     private var phase: Phase = .waiting
     /// Survives a reset, because the closing hand is easily lost for a moment.
     private var lastApartBeforeArmed = Date.distantPast
+    private var thumbTravel: ThumbTravel
+    /// The index finger alone made the touch while pointing. Lasts until the fingertips part, the thumb moves or the
+    /// hand is gone, also when pointing is long over.
+    private var isTouchHeldBack = false
+    /// Survives a reset too: a touch can end pointing, and the opening finger starts it again.
+    private var lastTouchAfterPointing = Date.distantPast
+    private var wideOpenSince: Date?
 
     init(config: GestureConfig) {
         self.config = config
+        thumbTravel = ThumbTravel(config: config.pointing)
     }
 
     mutating func reset() {
         phase = .waiting
+        isTouchHeldBack = false
+        wideOpenSince = nil
     }
 
     /// Returns how the page should zoom. The pose may be held before the hand is armed, but zooming only starts
     /// once it is.
     mutating func update(with hand: HandFrame?, at time: Date, isArmed: Bool) -> ZoomMovement {
         let pinch = hand.flatMap { pinch(in: $0) }
+        let isTouching = pinch.map { $0.fingertipDistance <= config.zoom.maxTouchingDistance } ?? false
+        thumbTravel.update(with: hand, isTouching: isTouching, at: time)
+        updateTouchAfterPointing(with: hand, at: time)
         guard case .zooming(var session) = phase else {
             updateEntry(with: pinch, at: time, isArmed: isArmed)
             return ZoomMovement()
@@ -105,8 +122,27 @@ struct PinchZoomRecognizer: Sendable {
         )
     }
 
+    private mutating func updateTouchAfterPointing(with hand: HandFrame?, at time: Date) {
+        guard let landmarks = hand?.handSpace?.landmarks, let thumbTip = landmarks[.thumbTip],
+              let indexTip = landmarks[.indexTip] else { return }
+        let isTouching = simd_distance(thumbTip, indexTip) <= config.zoom.maxTouchingDistance
+        let isAfterPointing = recentPointing != .none
+        isTouchHeldBack = isTouching && !thumbTravel.hasMovedToTouch && (isAfterPointing || isTouchHeldBack)
+        if isTouching, isAfterPointing {
+            lastTouchAfterPointing = time
+        }
+    }
+
     private mutating func updateEntry(with pinch: Pinch?, at time: Date, isArmed: Bool) {
         guard let pinch, let direction = startingDirection(of: pinch) else {
+            guard !isKnuckleHiddenInHold(pinch) else { return }
+            phase = .waiting
+            wideOpenSince = nil
+            return
+        }
+        let isWideOpen = apartDistance(of: pinch) >= config.pointing.minWideOpenDistance
+        wideOpenSince = isWideOpen ? wideOpenSince ?? time : nil
+        if direction == .zoomIn, isTouchHeldBack {
             phase = .waiting
             return
         }
@@ -127,22 +163,35 @@ struct PinchZoomRecognizer: Sendable {
         let hasTouched = direction == .zoomOut || startingDistance <= config.zoom.maxClosestTouchDistance
         let requiredSeconds = direction == .zoomIn && hasClosedEarly(before: start)
             ? config.zoom.entrySecondsAfterEarlyClose
-            : config.zoom.entrySeconds
+            : entrySeconds(for: direction, at: time)
         guard isArmed, hasTouched, time.timeIntervalSince(start) >= requiredSeconds else {
             phase = .entering(direction, since: start, lastHeldAt: time, startingDistance: startingDistance)
             return
         }
         lastApartBeforeArmed = .distantPast
+        // A pinch right after pointing is often too quick to be held. Its opening would otherwise only get ready to
+        // zoom out.
+        let secondsSinceTouch = start.timeIntervalSince(lastTouchAfterPointing)
+        let isOpeningOfPinch = direction == .zoomOut
+            && (0...config.pointing.openingAfterTouchSeconds).contains(secondsSinceTouch)
         phase = .zooming(Session(
             strokes: PinchTracker(
                 config: config.zoom,
-                direction: direction,
-                startingDistance: startingDistance,
+                direction: isOpeningOfPinch ? .zoomIn : direction,
+                startingDistance: isOpeningOfPinch ? config.zoom.maxTouchingDistance : startingDistance,
                 at: time
             ),
             pullDetector: ZoomOutPullDetector(config: config.zoom),
             poseLastSeenAt: time
         ))
+    }
+
+    private func entrySeconds(for direction: PinchTracker.Direction, at time: Date) -> TimeInterval {
+        guard direction == .zoomOut, recentPointing.isPointing else { return config.zoom.entrySeconds }
+        if let wideOpenSince, time.timeIntervalSince(wideOpenSince) >= config.zoom.entrySeconds {
+            return config.zoom.entrySeconds
+        }
+        return config.pointing.zoomOutEntrySeconds
     }
 
     /// A quick user closes the fingers to zoom out while the hand is still coming up.
@@ -156,8 +205,37 @@ struct PinchZoomRecognizer: Sendable {
         // A fist brings the fingertips together too.
         guard pinch.indexFinger != .curled else { return nil }
         if pinch.fingertipDistance <= config.zoom.maxTouchingDistance { return .zoomIn }
-        if pinch.fingertipDistance >= config.zoom.minApartDistance { return .zoomOut }
-        return nil
+        return apartDistance(of: pinch) >= config.zoom.minApartDistance && isThumbOut(pinch) ? .zoomOut : nil
+    }
+
+    /// While pointing, "apart" and "out" have to mean the same here as for pointing, which measures with a fixed hand
+    /// size. Otherwise a thumb at the limit would switch back and forth.
+    private func apartDistance(of pinch: Pinch) -> Double {
+        guard case .now(let handSize) = recentPointing else { return pinch.fingertipDistance }
+        return pinch.fingertipDistance * pinch.handLength / handSize
+    }
+
+    /// A long index finger is far from a thumb that lies against the hand, too. That is pointing.
+    private func isThumbOut(_ pinch: Pinch) -> Bool {
+        // With a hidden index knuckle nobody can tell. Without pointing, zooming then starts by the distance alone.
+        guard pinch.pose.thumbToSide != nil else { return !recentPointing.isPointing }
+        let pointing = config.pointing
+        guard case .now(let handSize) = recentPointing else {
+            return pinch.pose.isThumbOut(beyond: pointing.minThumbToSideWhenOut, handSize: 1, config: pointing)
+        }
+        return pinch.pose.isThumbOut(
+            beyond: pointing.minThumbToSideWhenOutWhilePointing,
+            handSize: handSize / pinch.handLength,
+            config: pointing
+        )
+    }
+
+    /// While pointing, a hidden index knuckle does not break the hold of a thumb that was seen out. For the hold, it is
+    /// a gap, and a longer one starts it over.
+    private func isKnuckleHiddenInHold(_ pinch: Pinch?) -> Bool {
+        guard let pinch, pinch.pose.thumbToSide == nil, recentPointing.isPointing,
+              case .entering(.zoomOut, _, _, _) = phase else { return false }
+        return true
     }
 
     /// Fingers about to touch look like a relaxed hand, but they keep moving.
@@ -206,6 +284,7 @@ struct PinchZoomRecognizer: Sendable {
             fingertipDistance: fingertipDistance,
             palmHeight: palm.y,
             handLength: handSpace.wristToMiddleMCPDistance,
+            pose: PointingPose(landmarks),
             indexFinger: indexFinger,
             isFist: isCurled(.index, below: config.zoom.maxFistIndexRatio, in: landmarks),
             isMiddleFingerOpening: isNearThumb

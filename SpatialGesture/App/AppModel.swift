@@ -7,17 +7,20 @@ import Observation
 final class AppModel {
     private static let trackingEnabledKey = "isTrackingEnabled"
     private static let hudVisibleKey = "isHUDVisible"
-    private static let codingAppScrollingEnabledKey = "isCodingAppScrollingEnabled"
+    /// Named when there was only scrolling. Another name would lose the user's choice.
+    private static let codingAppGesturesEnabledKey = "isCodingAppScrollingEnabled"
     private static let periodicCheckInterval = Duration.seconds(2)
 
     private(set) var engineState: EngineState = .pausedByUser
     private(set) var frontmostApp: FrontmostApp?
     private(set) var grantedPermissions: Set<Permission> = []
+    private(set) var pointingProblem: PointingProblem?
 
     var isTrackingEnabled: Bool {
         didSet {
             settings.set(isTrackingEnabled, forKey: Self.trackingEnabledKey)
             sendTrackingChange()
+            watchRealPointer()
         }
     }
 
@@ -28,23 +31,23 @@ final class AppModel {
         }
     }
 
-    var isCodingAppScrollingEnabled: Bool {
+    var areCodingAppGesturesEnabled: Bool {
         didSet {
-            settings.set(isCodingAppScrollingEnabled, forKey: Self.codingAppScrollingEnabledKey)
+            settings.set(areCodingAppGesturesEnabled, forKey: Self.codingAppGesturesEnabledKey)
             sendAppContext()
         }
     }
 
     var statusLine: String {
         if let captureError = capture.error { return captureError.message }
-        let title = engineState.title(isScrollPaused: arePageGesturesPaused)
+        let title = engineState.title(isScrollPaused: areGesturesPaused)
         guard let frontmostApp else { return title }
         return "\(title) • \(frontmostApp.name)"
     }
 
-    private var arePageGesturesPaused: Bool {
+    private var areGesturesPaused: Bool {
         guard let frontmostApp else { return false }
-        return frontmostApp.isCodingApp && !isCodingAppScrollingEnabled
+        return frontmostApp.isCodingApp && !areCodingAppGesturesEnabled
     }
 
     var menuBarSymbolName: String {
@@ -55,6 +58,8 @@ final class AppModel {
     private let handFrameSource: any HandFrameSource
     private let capture: CaptureController
     private let typingMonitor: any TypingMonitoring
+    private let realPointerMonitor: any RealPointerMonitoring
+    private let cursor: any CursorMoving
     private let interruptionMonitor: any CaptureInterruptionMonitoring
     private let frontmostAppMonitor: any FrontmostAppMonitoring
     private let permissions: any PermissionChecking
@@ -72,6 +77,8 @@ final class AppModel {
         handFrameSource: any HandFrameSource,
         capture: CaptureController,
         typingMonitor: any TypingMonitoring,
+        realPointerMonitor: any RealPointerMonitoring,
+        cursor: any CursorMoving,
         interruptionMonitor: any CaptureInterruptionMonitoring,
         frontmostAppMonitor: any FrontmostAppMonitoring,
         permissions: any PermissionChecking,
@@ -82,6 +89,8 @@ final class AppModel {
         self.handFrameSource = handFrameSource
         self.capture = capture
         self.typingMonitor = typingMonitor
+        self.realPointerMonitor = realPointerMonitor
+        self.cursor = cursor
         self.interruptionMonitor = interruptionMonitor
         self.frontmostAppMonitor = frontmostAppMonitor
         self.permissions = permissions
@@ -90,11 +99,11 @@ final class AppModel {
         settings.register(defaults: [
             Self.trackingEnabledKey: true,
             Self.hudVisibleKey: true,
-            Self.codingAppScrollingEnabledKey: false
+            Self.codingAppGesturesEnabledKey: false
         ])
         isTrackingEnabled = settings.bool(forKey: Self.trackingEnabledKey)
         isHUDVisible = settings.bool(forKey: Self.hudVisibleKey)
-        isCodingAppScrollingEnabled = settings.bool(forKey: Self.codingAppScrollingEnabledKey)
+        areCodingAppGesturesEnabled = settings.bool(forKey: Self.codingAppGesturesEnabledKey)
         (engineEvents, engineEventsContinuation) = AsyncStream.makeStream()
         (hudReadings, hudReadingsContinuation) = AsyncStream.makeStream(bufferingPolicy: .bufferingNewest(1))
     }
@@ -104,7 +113,7 @@ final class AppModel {
         Task { await followFrontmostApp() }
         Task { await checkPeriodically() }
         Task { [handFrameSource, engine, hudReadingsContinuation] in
-            await Self.feedReadings(from: handFrameSource, to: engine, andHUD: hudReadingsContinuation)
+            await Self.feedPictures(from: handFrameSource, to: engine, andHUD: hudReadingsContinuation)
         }
         Task { [hudReadings, hud] in
             for await reading in hudReadings { hud.show(reading) }
@@ -131,14 +140,14 @@ final class AppModel {
 
     /// Runs off the main actor so gesture decisions never wait for the UI.
     @concurrent
-    private static func feedReadings(
+    private static func feedPictures(
         from source: any HandFrameSource,
         to engine: GestureEngine,
         andHUD hudReadings: AsyncStream<HandReading>.Continuation
     ) async {
-        for await reading in source.readings {
-            await engine.handle(.handReading(reading))
-            hudReadings.yield(reading)
+        for await picture in source.pictures {
+            await engine.handle(.picture(picture))
+            hudReadings.yield(picture.reading)
         }
     }
 
@@ -147,7 +156,7 @@ final class AppModel {
     }
 
     private func sendAppContext() {
-        engineEventsContinuation.yield(.appContextChanged(arePageGesturesPaused: arePageGesturesPaused))
+        engineEventsContinuation.yield(.appContextChanged(areGesturesPaused: areGesturesPaused))
     }
 
     private func followEngineStates() async {
@@ -166,6 +175,29 @@ final class AppModel {
         }
     }
 
+    /// Turning tracking off and on also starts it again after macOS turned it off (T4).
+    private func watchRealPointer() {
+        if isTrackingEnabled, grantedPermissions.contains(.accessibility) {
+            realPointerMonitor.start()
+        } else {
+            realPointerMonitor.stop()
+        }
+        updatePointingProblem()
+    }
+
+    private func updatePointingProblem() {
+        let problem: PointingProblem? = switch realPointerMonitor.state(atHostTime: HostClock.now) {
+        case .unavailable(.notPermitted): .trackpadHidden
+        case .unavailable(.turnedOffBySystem): .trackpadWatchTurnedOff
+        // The menu shows both causes already: tracking is off, or Accessibility is not allowed.
+        case .unavailable(.notWatching): nil
+        case .free, .inUse: cursor.isBlocked ? .movementBlocked : nil
+        }
+        if problem != pointingProblem {
+            pointingProblem = problem
+        }
+    }
+
     /// macOS sends no notification when permissions change, and not always when the camera stops.
     private func checkPeriodically() async {
         if !permissions.isGranted(.accessibility) {
@@ -173,12 +205,18 @@ final class AppModel {
         }
         while !Task.isCancelled {
             let granted = Set(Permission.allCases.filter(permissions.isGranted))
-            if granted.contains(.accessibility), !grantedPermissions.contains(.accessibility) {
+            let hasAccessibilityChanged = granted.contains(.accessibility) != grantedPermissions.contains(.accessibility)
+            if hasAccessibilityChanged, granted.contains(.accessibility) {
                 typingMonitor.start()
             }
             if granted != grantedPermissions {
                 grantedPermissions = granted
             }
+            // Whether macOS shows the trackpad is not one of the permissions above.
+            if hasAccessibilityChanged || pointingProblem == .trackpadHidden {
+                watchRealPointer()
+            }
+            updatePointingProblem()
             capture.restartIfStopped()
             try? await Task.sleep(for: Self.periodicCheckInterval)
         }

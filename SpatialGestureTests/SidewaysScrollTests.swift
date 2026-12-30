@@ -237,7 +237,7 @@ struct SidewaysScrollTests {
     }
 
     @Test(arguments: [EngineEvent.keystroke(at: testStart.addingTimeInterval(1)), .trackingDisabled, .interruptionBegan,
-                      .appContextChanged(arePageGesturesPaused: true)])
+                      .appContextChanged(areGesturesPaused: true)])
     mutating func whatStopsAScrollStopsASidewaysOneToo(event: EngineEvent) async {
         await hand.startScrolling()
         await hand.stroke(to: 1)
