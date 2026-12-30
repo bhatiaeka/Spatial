@@ -13,6 +13,7 @@ struct SidewaysSwipeTracker: Sendable {
         /// Counts only the time the hand was in sight, so that a stroke is not cut short where the camera lost it.
         let secondsInSight: TimeInterval
         /// The same, but with more of the time out of sight. A slow move that the camera lost must not look fast.
+        /// Tells how fast a move set off and whether it is fast enough for a swipe.
         let secondsForSetOff: TimeInterval
         var indexTip: SIMD2<Double>
         var middleTip: SIMD2<Double>?
@@ -29,6 +30,8 @@ struct SidewaysSwipeTracker: Sendable {
         var start: Sample
         var furthest: Sample
         var topSpeed = 0.0
+        /// The same on the clock of `secondsForSetOff`, so that a swipe is not too slow only because the camera lost it.
+        var topSpeedForSwipe = 0.0
         /// When the fingertip set off, on the clock of `secondsForSetOff`.
         var setOffAt: TimeInterval?
         /// The speed of the first part of the move, once the fingertip has covered it.
@@ -55,6 +58,7 @@ struct SidewaysSwipeTracker: Sendable {
             start.scale(by: factor)
             furthest.scale(by: factor)
             topSpeed *= factor
+            topSpeedForSwipe *= factor
             setOffSpeed = setOffSpeed.map { $0 * factor }
         }
     }
@@ -151,6 +155,12 @@ struct SidewaysSwipeTracker: Sendable {
             towards: move.direction.rawValue
         )
         move.topSpeed = max(move.topSpeed, speed)
+        move.topSpeedForSwipe = max(move.topSpeedForSwipe, RecentSpeed.measure(
+            recentSamples.suffix(RecentSpeed.sampleCount).map {
+                (Date(timeIntervalSinceReferenceDate: $0.secondsForSetOff), $0.indexTip.x)
+            },
+            towards: move.direction.rawValue
+        ))
         var newTravel = max(step, 0)
         if step > 0 {
             measureSetOff(of: &move, onWayTo: sample)
@@ -171,7 +181,8 @@ struct SidewaysSwipeTracker: Sendable {
     private func isSwipe(_ move: Move) -> Bool {
         // Before the turn the fingers moved the other way, which would cancel out part of the move.
         let samples = strokeSamples.drop { $0.time < move.start.time }
-        guard move.topSpeed >= config.minSpeed, let first = samples.first, let last = samples.last else { return false }
+        guard move.topSpeedForSwipe >= config.minSpeed,
+              let first = samples.first, let last = samples.last else { return false }
         let tipTravel = (last.indexTip.x - first.indexTip.x) * move.direction.rawValue
         return tipTravel >= config.minTravel
             && move.setOffSpeed != nil
@@ -214,10 +225,16 @@ struct SidewaysSwipeTracker: Sendable {
     }
 
     /// Fingers that open or close one after the other are not swiping. Fast swipes often hide the middle fingertip,
-    /// which then says nothing.
+    /// which then says nothing. Right before it is lost, it is often mistaken for the index fingertip, so it also says
+    /// nothing if most of the move came after that.
     private func isMiddleFingerApart(in samples: ArraySlice<Sample>, from direction: SidewaysDirection) -> Bool {
         let positions = samples.compactMap(\.middleTip)
-        guard positions.count > 1, let first = positions.first, let last = positions.last else { return false }
+        guard positions.count > 1, let first = positions.first, let last = positions.last,
+              let start = samples.first, let end = samples.last,
+              let lastWithBoth = samples.last(where: { $0.middleTip != nil }) else { return false }
+        let indexTravel = (end.indexTip.x - start.indexTip.x) * direction.rawValue
+        let indexTravelWithBoth = (lastWithBoth.indexTip.x - start.indexTip.x) * direction.rawValue
+        guard indexTravelWithBoth >= indexTravel * config.minTravelFractionWithBothFingertips else { return false }
         let travel = last - first
         return travel.x * direction.rawValue < abs(travel.y)
     }

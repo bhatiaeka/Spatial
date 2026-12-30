@@ -108,7 +108,7 @@ struct SidewaysSwipeConfig: Sendable {
     var maxSecondsHidden: TimeInterval = 0.35
     /// A longer time between two camera frames that show the hand counts as this much of a stroke.
     var longestStepSeconds: TimeInterval = 0.07
-    /// The same where the speed on `setOffTravel` is measured.
+    /// The same where the speed on `setOffTravel` and the one for `minSpeed` are measured.
     var longestStepSecondsForSetOff: TimeInterval = 0.12
     /// How far the fingertip must have gone within `strokeSeconds`, so that a move that has slowed down since cannot
     /// become a swipe.
@@ -133,6 +133,9 @@ struct SidewaysSwipeConfig: Sendable {
     /// How long the index finger may be out of sight in that time. In recordings a hand turned to the right hid it for
     /// up to 0.6 s.
     var handLossToleranceSeconds: TimeInterval = 0.8
+    /// How much of the index fingertip's way the middle fingertip must have been in sight to show that the two do not
+    /// move together. In recordings it was lost after less than a third of the way in swipes that were missed.
+    var minTravelFractionWithBothFingertips = 0.5
     /// How much further the fingertip must have moved to the side than up or down within this time.
     var minSidewaysRatio = 1.2
     var upOrDownSeconds: TimeInterval = 0.4
